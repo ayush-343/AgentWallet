@@ -35,10 +35,12 @@ class AgentRunRequest(BaseModel):
         default=None, description="Optional Ollama model name (e.g. 'llama3:latest', 'mistral')"
     )
     agent_key_id: uuid.UUID | None = Field(
-        default=None, description="Optional Agent API Key ID associating this run with an agent identity"
+        default=None,
+        description="Optional Agent API Key ID associating this run with an agent identity",
     )
     is_price_surge: bool = Field(
-        default=False, description="Flag indicating whether external agent flagged a sudden price surge"
+        default=False,
+        description="Flag indicating whether external agent flagged a sudden price surge",
     )
 
 
@@ -59,7 +61,6 @@ class AgentRunResponse(BaseModel):
     merchant_name: str
     agent_rationale: str
     rule_trace: list[dict[str, Any]] = Field(default_factory=list)
-
 
 
 class PolicyEvaluationSummary(BaseModel):

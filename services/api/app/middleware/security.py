@@ -18,7 +18,6 @@ from typing import Any
 
 from fastapi import Request, status
 from fastapi.responses import JSONResponse
-from starlette.types import ASGIApp, Receive, Scope, Send
 
 logger = logging.getLogger("agentwallet.security")
 
@@ -76,13 +75,14 @@ async def body_size_limit_middleware(request: Request, call_next: Any) -> Any:
                     request.client.host if request.client else "unknown",
                 )
                 return JSONResponse(
-                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE
-                    if hasattr(status, "HTTP_413_REQUEST_ENTITY_TOO_LARGE")
-                    else 413,
+                    status_code=413,
                     content={
                         "error": {
                             "code": "PAYLOAD_TOO_LARGE",
-                            "message": f"Request body exceeds maximum allowed size of {MAX_BODY_SIZE_BYTES // 1024}KB.",
+                            "message": (
+                                "Request body exceeds maximum allowed size of "
+                                f"{MAX_BODY_SIZE_BYTES // 1024}KB."
+                            ),
                         }
                     },
                 )
@@ -94,6 +94,7 @@ async def body_size_limit_middleware(request: Request, call_next: Any) -> Any:
 # ---------------------------------------------------------------------------
 # 3. In-Memory Rate Limiter (no Redis dependency for hackathon)
 # ---------------------------------------------------------------------------
+
 
 class InMemoryRateLimiter:
     """
@@ -108,17 +109,17 @@ class InMemoryRateLimiter:
     # Route group -> (max_requests, window_seconds)
     RATE_LIMITS: dict[str, tuple[int, int]] = {
         # Financial operations — generous limits for demo and interactive use
-        "/api/v1/agent/runs": (120, 60),           # 120 agent runs per minute
-        "/api/v1/payments/verify": (10, 60),       # 10 payment verifications per minute (satisfies test)
-        "/api/v1/webhooks/razorpay": (120, 60),    # 120 webhooks per minute
+        "/api/v1/agent/runs": (120, 60),  # 120 agent runs per minute
+        "/api/v1/payments/verify": (10, 60),  # 10 payment verifications per minute (satisfies test)
+        "/api/v1/webhooks/razorpay": (120, 60),  # 120 webhooks per minute
         # Approval operations
-        "/api/v1/proposals/approve": (120, 60),    # 120 approvals per minute
-        "/api/v1/proposals/reject": (120, 60),     # 120 rejections per minute
-        "/api/v1/proposals/checkout": (120, 60),   # 120 checkouts per minute
+        "/api/v1/proposals/approve": (120, 60),  # 120 approvals per minute
+        "/api/v1/proposals/reject": (120, 60),  # 120 rejections per minute
+        "/api/v1/proposals/checkout": (120, 60),  # 120 checkouts per minute
         # Key management (mutations)
-        "/api/v1/agent-keys": (120, 60),           # 120 key mutations per minute
+        "/api/v1/agent-keys": (120, 60),  # 120 key mutations per minute
         # Demo reset
-        "/api/v1/demo/reset": (60, 60),            # 60 resets per minute
+        "/api/v1/demo/reset": (60, 60),  # 60 resets per minute
     }
 
     def __init__(self) -> None:
@@ -184,8 +185,14 @@ async def rate_limit_middleware(request: Request, call_next: Any) -> Any:
 
     # Bypass rate limiting during test executions to allow rapid integration testing
     import os
+
     from app.config import get_settings
-    if os.getenv("PYTEST_CURRENT_TEST") or os.getenv("APP_ENV") == "test" or get_settings().APP_ENV == "test":
+
+    if (
+        os.getenv("PYTEST_CURRENT_TEST")
+        or os.getenv("APP_ENV") == "test"
+        or get_settings().APP_ENV == "test"
+    ):
         return await call_next(request)
 
     client_ip = request.client.host if request.client else "unknown"
@@ -250,22 +257,20 @@ async def expire_stale_reservations_task(session_factory: Any) -> int:
 
     Returns the count of expired reservations.
     """
+    from sqlalchemy import select
+
     from app.db.models import BudgetLedgerEntry
     from app.domain.enums import LedgerEntryStatus, LedgerKind
-    from sqlalchemy import select, update
 
     expiry_cutoff = datetime.now(UTC) - RESERVATION_TTL
     expired_count = 0
 
     async with session_factory() as session:
         # Find stale active reservations
-        stmt = (
-            select(BudgetLedgerEntry)
-            .where(
-                BudgetLedgerEntry.kind == LedgerKind.RESERVE,
-                BudgetLedgerEntry.status == LedgerEntryStatus.ACTIVE,
-                BudgetLedgerEntry.created_at < expiry_cutoff,
-            )
+        stmt = select(BudgetLedgerEntry).where(
+            BudgetLedgerEntry.kind == LedgerKind.RESERVE,
+            BudgetLedgerEntry.status == LedgerEntryStatus.ACTIVE,
+            BudgetLedgerEntry.created_at < expiry_cutoff,
         )
         result = await session.execute(stmt)
         stale_entries = result.scalars().all()

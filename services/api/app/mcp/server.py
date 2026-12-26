@@ -10,6 +10,7 @@ import json
 import os
 import sys
 from typing import Any
+
 import httpx
 
 AGENTWALLET_API_URL = os.getenv("AGENTWALLET_API_URL", "http://localhost:8000")
@@ -18,7 +19,9 @@ AGENTWALLET_API_KEY = os.getenv("AGENTWALLET_API_KEY", "agw_live_devops_secret_k
 TOOLS = [
     {
         "name": "get_wallet_status",
-        "description": "Get current AgentWallet balances, active policy rules, and category envelope budgets.",
+        "description": (
+            "Get current AgentWallet balances, active policy rules, and category envelope budgets."
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -31,7 +34,10 @@ TOOLS = [
     },
     {
         "name": "check_budget_guardrails",
-        "description": "Simulate and dry-run policy evaluation to verify if a proposed purchase satisfies category envelopes, limits, and trust guardrails before initiating.",
+        "description": (
+            "Simulate and dry-run policy evaluation to verify if a proposed purchase satisfies "
+            "category envelopes, limits, and trust guardrails before initiating."
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -41,7 +47,9 @@ TOOLS = [
                 },
                 "category": {
                     "type": "string",
-                    "description": "Category code (e.g. cloud_compute, office_supplies, saas_subscriptions)",
+                    "description": (
+                        "Category code (e.g. cloud_compute, office_supplies, saas_subscriptions)"
+                    ),
                 },
                 "item_name": {
                     "type": "string",
@@ -53,13 +61,19 @@ TOOLS = [
     },
     {
         "name": "request_purchase",
-        "description": "Execute an autonomous procurement request through AgentWallet. Evaluates policy, allocates budget from envelope, and generates Razorpay checkout order if auto-approved.",
+        "description": (
+            "Execute an autonomous procurement request through AgentWallet. Evaluates policy, "
+            "allocates budget from envelope, and creates a Razorpay order if auto-approved."
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "request": {
                     "type": "string",
-                    "description": "Natural language procurement request (e.g. 'Purchase EC2 Cloud Compute Credits')",
+                    "description": (
+                        "Natural language procurement request "
+                        "(e.g. 'Purchase EC2 Cloud Compute Credits')"
+                    ),
                 },
                 "catalog_item_id": {
                     "type": "string",
@@ -67,7 +81,9 @@ TOOLS = [
                 },
                 "is_price_surge": {
                     "type": "boolean",
-                    "description": "Flag if agent detected an anomalous price surge that requires manager review",
+                    "description": (
+                        "Flag if the agent detected a price surge that requires manager review"
+                    ),
                     "default": False,
                 },
             },
@@ -134,13 +150,18 @@ def handle_check_budget_guardrails(arguments: dict[str, Any]) -> dict[str, Any]:
         category = arguments["category"].lower()
 
         # Check envelope availability
-        envelope = next((e for e in budget.get("envelopes", []) if e.get("category_code") == category), None)
+        envelope = next(
+            (e for e in budget.get("envelopes", []) if e.get("category_code") == category), None
+        )
         if envelope:
             available_env = envelope.get("available_paise", 0)
             if amount_paise > available_env:
                 return {
                     "decision": "DENY",
-                    "reason": f"Amount ₹{amount_paise / 100:.2f} exceeds envelope remaining available budget ₹{available_env / 100:.2f}",
+                    "reason": (
+                        f"Amount ₹{amount_paise / 100:.2f} exceeds envelope remaining "
+                        f"available budget ₹{available_env / 100:.2f}"
+                    ),
                     "envelope": envelope.get("name"),
                 }
 
@@ -167,7 +188,7 @@ def handle_request_purchase(arguments: dict[str, Any]) -> dict[str, Any]:
         res = client.post("/api/v1/agent/runs", json=run_payload)
         if res.status_code != 201:
             return {"error": "Failed to create agent run", "details": res.text}
-        
+
         data = res.json()
         proposal_id = data["proposal_id"]
 

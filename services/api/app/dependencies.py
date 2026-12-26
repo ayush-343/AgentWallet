@@ -6,11 +6,10 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncGenerator
+from datetime import UTC, datetime
 
 from fastapi import Depends, Header, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
-
-from datetime import UTC, datetime
 
 from app.audit.service import AuditService
 from app.db.models import AgentApiKey, User
@@ -78,6 +77,7 @@ async def get_current_user(
 
     if x_user_email:
         from sqlalchemy import select
+
         stmt = select(User).where(User.email == x_user_email.strip().lower())
         res = await db.execute(stmt)
         user = res.scalar_one_or_none()
@@ -86,7 +86,7 @@ async def get_current_user(
                 user.display_name = x_user_name.strip()
                 await db.flush()
             return user
-        
+
         # Check if demo user exists before creating an orphaned unseeded user
         demo_user = await db.get(User, DEMO_USER_ID)
         if demo_user:
@@ -130,7 +130,6 @@ async def get_current_user(
     return user
 
 
-
 async def get_policy_service(db: AsyncSession = Depends(get_db)) -> PolicyService:
     return PolicyService(db)
 
@@ -141,4 +140,3 @@ async def get_ledger_service(db: AsyncSession = Depends(get_db)) -> LedgerServic
 
 async def get_audit_service(db: AsyncSession = Depends(get_db)) -> AuditService:
     return AuditService(db)
-

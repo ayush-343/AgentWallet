@@ -17,7 +17,6 @@ from app.repositories.policy_repo import PolicyRepository
 from app.schemas.policy import PolicyCreate
 
 
-
 class PolicyService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
@@ -99,7 +98,6 @@ class PolicyService:
                 policy.envelopes.append(env)
 
         await self.repo.create(policy)
-
 
         # Emit audit event
         await self.audit_service.log_event(

@@ -11,10 +11,15 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class AgentKeyCreate(BaseModel):
-    name: str = Field(..., min_length=2, max_length=255, description="Name or identifier of the agent")
+    name: str = Field(
+        ..., min_length=2, max_length=255, description="Name or identifier of the agent"
+    )
     allowed_categories: list[str] = Field(
         default_factory=list,
-        description="Category envelopes the agent is authorized to spend in. Empty = all allowed categories in policy.",
+        description=(
+            "Category envelopes the agent is authorized to spend in. "
+            "Empty = all allowed categories in policy."
+        ),
     )
     max_tx_amount_paise: int | None = Field(
         None, ge=100, description="Optional per-transaction cap for this key in paise"

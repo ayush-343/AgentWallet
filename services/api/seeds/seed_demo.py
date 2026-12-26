@@ -9,11 +9,10 @@ import logging
 import uuid
 from typing import Any
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
-from app.db.base import Base
+from app.db.migrate import run_migrations
 from app.db.models import (
     AgentApiKey,
     CatalogItem,
@@ -21,7 +20,7 @@ from app.db.models import (
     Policy,
     User,
 )
-from app.db.session import get_sync_db, sync_engine
+from app.db.session import get_sync_db
 from app.domain.enums import PolicyStatus
 from app.repositories.agent_key_repo import hash_api_key
 
@@ -158,14 +157,14 @@ DEMO_ENVELOPES = [
     {
         "category_code": "office_supplies",
         "name": "Workplace & Facilities Operations",
-        "allocated_paise": 500000,  # ₹5,000.00
+        "allocated_paise": 1000000,  # ₹10,000.00
         "recurring_period": "MONTHLY",
         "per_tx_limit_paise": 500000,  # ₹5,000.00
         "auto_approve_threshold_paise": 100000,  # ₹1,000.00
     },
 ]
 
-DEMO_AGENT_KEYS = [
+DEMO_AGENT_KEYS: list[dict[str, Any]] = [
     {
         "name": "Kubernetes Cluster Auto-Scaler Bot",
         "raw_key": "agw_live_k8s_autoscaler_prod_token_9f8e7d6c5b4a3",
@@ -191,9 +190,7 @@ DEMO_AGENT_KEYS = [
 
 
 def seed_demo_data(session: Session) -> dict[str, Any]:
-    """Populate clean enterprise catalog items, initial baseline policy, envelopes, and agent keys with clean 0-spend state."""
-    Base.metadata.create_all(sync_engine)
-
+    """Create the demo user, policy, envelopes, agent keys and catalog. Safe to run twice."""
     # 1. User
     user = session.get(User, DEMO_USER_ID)
     if not user:
@@ -215,13 +212,22 @@ def seed_demo_data(session: Session) -> dict[str, Any]:
             name="Enterprise Autonomous FinOps Policy v2.1",
             version=1,
             status=PolicyStatus.ACTIVE,
-            purpose="cloud infrastructure compute, generative ai api inference, saas tooling, and workstation equipment",
+            purpose=(
+                "cloud infrastructure compute, generative ai api inference, "
+                "saas tooling, and workstation equipment"
+            ),
             currency="INR",
-            total_limit_paise=1500000,  # ₹15,000.00
+            total_limit_paise=2000000,  # ₹20,000.00
             daily_limit_paise=1000000,  # ₹10,000.00
             per_transaction_limit_paise=500000,  # ₹5,000.00
             approval_threshold_paise=200000,  # ₹2,000.00
-            allowed_categories=["cloud_compute", "saas_subscriptions", "office_supplies", "developer_tools", "hardware"],
+            allowed_categories=[
+                "cloud_compute",
+                "saas_subscriptions",
+                "office_supplies",
+                "developer_tools",
+                "hardware",
+            ],
             blocked_categories=["gambling", "crypto", "adult", "speculative_assets"],
             allowed_merchant_ids=[
                 "aws-cloud-india",
@@ -235,10 +241,16 @@ def seed_demo_data(session: Session) -> dict[str, Any]:
             min_trust_score_auto_approve=75,
             rule_snapshot={
                 "name": "Enterprise Autonomous FinOps Policy v2.1",
-                "total_limit_paise": 1500000,
+                "total_limit_paise": 2000000,
                 "daily_limit_paise": 1000000,
                 "allowed_categories": ["cloud_compute", "saas_subscriptions", "office_supplies"],
-                "allowed_merchants": ["Amazon Web Services", "OpenAI", "Anthropic", "Staples", "Steelcase"],
+                "allowed_merchants": [
+                    "Amazon Web Services",
+                    "OpenAI",
+                    "Anthropic",
+                    "Staples",
+                    "Steelcase",
+                ],
             },
         )
         session.add(policy)
@@ -302,116 +314,13 @@ def seed_demo_data(session: Session) -> dict[str, Any]:
 
 
 async def async_seed_demo_data(session: AsyncSession) -> dict[str, Any]:
-    """Populate clean enterprise catalog items, initial baseline policy, envelopes, and agent keys asynchronously."""
-    # 1. User
-    user = await session.get(User, DEMO_USER_ID)
-    if not user:
-        user = User(
-            id=DEMO_USER_ID,
-            email="admin@agentwallet.dev",
-            display_name="Corporate FinOps Controller",
-        )
-        session.add(user)
-        await session.flush()
-
-    # 2. Policy: Enterprise Autonomous FinOps Policy
-    policy = await session.get(Policy, DEMO_POLICY_ID)
-    if not policy:
-        policy = Policy(
-            id=DEMO_POLICY_ID,
-            user_id=DEMO_USER_ID,
-            name="Enterprise Autonomous FinOps Policy v2.1",
-            version=1,
-            status=PolicyStatus.ACTIVE,
-            purpose="cloud infrastructure compute, generative ai api inference, saas tooling, and workstation equipment",
-            currency="INR",
-            total_limit_paise=1500000,  # ₹15,000.00
-            daily_limit_paise=1000000,  # ₹10,000.00
-            per_transaction_limit_paise=500000,  # ₹5,000.00
-            approval_threshold_paise=200000,  # ₹2,000.00
-            allowed_categories=["cloud_compute", "saas_subscriptions", "office_supplies", "developer_tools", "hardware"],
-            blocked_categories=["gambling", "crypto", "adult", "speculative_assets"],
-            allowed_merchant_ids=[
-                "aws-cloud-india",
-                "openai-platform",
-                "anthropic-api",
-                "staples-corporate",
-                "steelcase-workplace",
-                "apple-india",
-            ],
-            new_merchant_requires_approval=True,
-            min_trust_score_auto_approve=75,
-            rule_snapshot={
-                "name": "Enterprise Autonomous FinOps Policy v2.1",
-                "total_limit_paise": 1500000,
-                "daily_limit_paise": 1000000,
-                "allowed_categories": ["cloud_compute", "saas_subscriptions", "office_supplies"],
-                "allowed_merchants": ["Amazon Web Services", "OpenAI", "Anthropic", "Staples", "Steelcase"],
-            },
-        )
-        session.add(policy)
-        await session.flush()
-
-        for env_data in DEMO_ENVELOPES:
-            env = CategoryEnvelope(
-                policy_id=policy.id,
-                category_code=env_data["category_code"],
-                name=env_data["name"],
-                allocated_paise=env_data["allocated_paise"],
-                recurring_period=env_data["recurring_period"],
-                per_tx_limit_paise=env_data["per_tx_limit_paise"],
-                auto_approve_threshold_paise=env_data["auto_approve_threshold_paise"],
-                is_active=True,
-            )
-            session.add(env)
-        await session.flush()
-
-    # 3. Agent Keys
-    for key_data in DEMO_AGENT_KEYS:
-        k_hash = hash_api_key(key_data["raw_key"])
-        stmt = select(AgentApiKey).where(AgentApiKey.key_hash == k_hash)
-        res = await session.execute(stmt)
-        existing_key = res.scalar_one_or_none()
-        if not existing_key:
-            existing_key = AgentApiKey(
-                user_id=DEMO_USER_ID,
-                name=key_data["name"],
-                key_prefix=key_data["key_prefix"],
-                key_hash=k_hash,
-                allowed_categories=key_data["allowed_categories"],
-                max_tx_amount_paise=key_data["max_tx_amount_paise"],
-                is_active=True,
-            )
-            session.add(existing_key)
-            await session.flush()
-
-    # 4. Catalog Items
-    for item_data in DEMO_CATALOG_ITEMS:
-        item = await session.get(CatalogItem, item_data["id"])
-        if not item:
-            item = CatalogItem(
-                id=item_data["id"],
-                merchant_id=item_data["merchant_id"],
-                merchant_name=item_data["merchant_name"],
-                name=item_data["name"],
-                category=item_data["category"],
-                amount_paise=item_data["amount_paise"],
-                currency=item_data["currency"],
-                trust_inputs=item_data["trust_inputs"],
-            )
-            session.add(item)
-
-    await session.commit()
-    return {
-        "user_id": str(DEMO_USER_ID),
-        "policy_id": str(DEMO_POLICY_ID),
-        "catalog_count": len(DEMO_CATALOG_ITEMS),
-        "envelope_count": len(DEMO_ENVELOPES),
-    }
+    """Async entry point for the API. Same data and rules as `seed_demo_data`."""
+    return await session.run_sync(seed_demo_data)
 
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO)
+    run_migrations()
     session = get_sync_db()
     try:
         results = seed_demo_data(session)

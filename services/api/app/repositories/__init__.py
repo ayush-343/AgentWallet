@@ -19,4 +19,3 @@ __all__ = [
     "AgentKeyRepository",
     "hash_api_key",
 ]
-

@@ -56,14 +56,13 @@ async def reset_demo_state(db: AsyncSession = Depends(get_db)) -> dict[str, Any]
         await db.execute(delete(User))
         await db.flush()
 
-
         # Re-seed fresh demo state
         seed_result = await async_seed_demo_data(db)
         logger.info("Demo database state reset successfully: %s", seed_result)
 
         return {
             "status": "RESET_SUCCESSFUL",
-            "message": "Demo database restored to initial clean state with full ₹5,000 budget.",
+            "message": "Demo data restored. Every balance is back to its starting value.",
             "data": seed_result,
         }
     except Exception as err:

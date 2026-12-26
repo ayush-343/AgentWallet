@@ -98,20 +98,27 @@ def explain_reason_code(reason_code: ReasonCode, details: dict[str, Any] | None 
 
     if reason_code == ReasonCode.CATEGORY_ENVELOPE_REVIEW:
         env_name = details.get("envelope", "category")
-        return f"Needs human approval: transaction exceeds the auto-approval threshold for envelope '{env_name}'."
+        return (
+            "Needs human approval: transaction exceeds the auto-approval threshold "
+            f"for envelope '{env_name}'."
+        )
 
     if reason_code == ReasonCode.AGENT_KEY_CATEGORY_UNAUTHORIZED:
         cat = details.get("category", "unspecified")
-        return f"Agent unauthorized: this agent API key is not permitted to spend in category '{cat}'."
+        return (
+            f"Agent unauthorized: this agent API key is not permitted to spend in category '{cat}'."
+        )
 
     if reason_code == ReasonCode.AGENT_KEY_INACTIVE:
         return "Agent API key is inactive or revoked."
 
     if reason_code == ReasonCode.SURGE_SPIKE_REVIEW:
-        return "Needs human approval: automated price surge protection detected an unexpected spike (>20%)."
+        return (
+            "Needs human approval: automated price surge protection detected "
+            "an unexpected spike (>20%)."
+        )
 
     if reason_code == ReasonCode.MALFORMED_INPUT:
         return "Purchase proposal contains invalid or missing monetary amounts."
 
     return f"Policy decision code: {reason_code.value}."
-

@@ -19,4 +19,3 @@ __all__ = [
     "catalog_router",
     "demo_router",
 ]
-

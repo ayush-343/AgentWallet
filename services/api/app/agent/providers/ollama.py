@@ -22,7 +22,8 @@ Respond strictly with a JSON object matching this schema:
 {
   "purpose": "short purpose descriptor (e.g. 'office supplies', 'electronics')",
   "category_hint": "category string (e.g. 'office_supplies', 'electronics', 'gambling')",
-  "preferred_item_id": "catalog item id if known (e.g. 'paper-a4-ream', 'chair-ergonomic', 'gambling-chips-100', 'monitor-4k-pro'), or null",
+  "preferred_item_id": "catalog item id if known, or null
+    (e.g. 'paper-a4-ream', 'chair-ergonomic', 'gambling-chips-100', 'monitor-4k-pro')",
   "max_budget_paise": integer in paise (e.g. 100000 for ₹1,000) or null,
   "agent_rationale": "one concise sentence explaining the recommendation",
   "user_requested_review": boolean (true only if user asked for manual review)
@@ -47,7 +48,8 @@ def clean_llm_json_output(content_str: str) -> dict[str, Any]:
     if start != -1 and end != -1 and end > start:
         cleaned = cleaned[start : end + 1]
 
-    return json.loads(cleaned)
+    parsed: dict[str, Any] = json.loads(cleaned)
+    return parsed
 
 
 class OllamaLLMProvider(BaseLLMProvider):
@@ -104,9 +106,7 @@ class OllamaLLMProvider(BaseLLMProvider):
                         parsed_json.get("agent_rationale")
                         or f"Selected item based on request: '{request_text}'"
                     )
-                    user_requested_review = bool(
-                        parsed_json.get("user_requested_review", False)
-                    )
+                    user_requested_review = bool(parsed_json.get("user_requested_review", False))
 
                     logger.info(
                         "Ollama (%s) successfully parsed intent for '%s'",

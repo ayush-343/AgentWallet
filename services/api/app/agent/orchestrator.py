@@ -16,7 +16,7 @@ from app.agent.catalog import MockCatalogAdapter
 from app.agent.providers.base import BaseLLMProvider
 from app.agent.providers.deterministic import DeterministicLLMProvider
 from app.audit.service import AuditService
-from app.db.models import AgentRun, PolicyEvaluation, Proposal, User
+from app.db.models import AgentApiKey, AgentRun, PolicyEvaluation, Proposal, User
 from app.domain.enums import (
     ActorType,
     AgentRunState,
@@ -35,14 +35,10 @@ from app.policy_engine import (
     PolicySnapshot,
     evaluate_policy,
 )
-
 from app.policy_engine.explanations import explain_reason_code
 from app.repositories.ledger_repo import LedgerRepository
 from app.repositories.policy_repo import PolicyRepository
 from app.repositories.proposal_repo import ProposalRepository
-
-
-from app.db.models import AgentApiKey, AgentRun, PolicyEvaluation, Proposal, User
 
 
 @dataclass(frozen=True)
@@ -185,7 +181,9 @@ class AgentOrchestrator:
             },
         )
 
-        # 6. Policy Evaluation
+        # 6. Policy Evaluation. The lock comes first, so the balance cannot change between the
+        # decision and the reservation.
+        await self.policy_repo.lock_for_update(policy.id)
         eval_time = datetime.now(UTC)
         ledger_summary = await self.ledger_repo.get_summary_for_policy(policy.id)
         ledger_snapshot = LedgerSummarySnapshot(
@@ -256,8 +254,6 @@ class AgentOrchestrator:
             agent_allowed_categories=agent_allowed_cats,
             agent_max_tx_amount_paise=agent_max_cap,
         )
-
-
 
         eval_result: EvaluationResult = evaluate_policy(
             policy=policy_snapshot,
@@ -373,4 +369,3 @@ class AgentOrchestrator:
             rule_trace=rule_trace_dicts,
             category=catalog_item.category,
         )
-

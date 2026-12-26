@@ -14,8 +14,11 @@ Security hardening includes:
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager, suppress
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request, status
@@ -23,19 +26,15 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-import logging
-from contextlib import asynccontextmanager
-
-from app.config import get_settings
-from app.db.base import Base
-from app.db.models import *  # noqa: F403, F401
-from app.db.session import AsyncSessionLocal, sync_engine
+from app.config import get_settings, setup_logging
+from app.db.migrate import run_migrations
+from app.db.session import AsyncSessionLocal
 from app.middleware.security import (
+    RESERVATION_TTL,
     body_size_limit_middleware,
     expire_stale_reservations_task,
     rate_limit_middleware,
     security_headers_middleware,
-    RESERVATION_TTL,
 )
 from app.routes.agent import router as agent_router
 from app.routes.agent_keys import router as agent_keys_router
@@ -46,7 +45,6 @@ from app.routes.policies import router as policies_router
 from app.routes.proposals import router as proposals_router
 from app.routes.users import router as users_router
 from app.routes.webhooks import router as webhooks_router
-
 from seeds.seed_demo import async_seed_demo_data
 
 logger = logging.getLogger("agentwallet.main")
@@ -63,23 +61,21 @@ async def _reservation_expiry_loop() -> None:
         try:
             expired_count = await expire_stale_reservations_task(AsyncSessionLocal)
             if expired_count > 0:
-                logger.info("Reservation expiry sweep: released %d stale reservations", expired_count)
+                logger.info("Reservation sweep released %d stale reservations", expired_count)
         except Exception as exc:
             logger.error("Reservation expiry sweep failed: %s", exc)
         await asyncio.sleep(interval)
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     global _reservation_expiry_task
 
-    # Ensure database schema is initialized and demo data seeded
-    try:
-        Base.metadata.create_all(sync_engine)
-        async with AsyncSessionLocal() as session:
-            await async_seed_demo_data(session)
-    except Exception as exc:
-        logger.warning("Startup database initialization/seeding notice: %s", exc)
+    setup_logging()
+    # A financial API must not start on a missing or half-built database, so errors propagate.
+    await asyncio.to_thread(run_migrations)
+    async with AsyncSessionLocal() as session:
+        await async_seed_demo_data(session)
 
     # Start reservation expiry background task
     _reservation_expiry_task = asyncio.create_task(_reservation_expiry_loop())
@@ -94,10 +90,8 @@ async def lifespan(app: FastAPI):
     # Cleanup on shutdown
     if _reservation_expiry_task:
         _reservation_expiry_task.cancel()
-        try:
+        with suppress(asyncio.CancelledError):
             await _reservation_expiry_task
-        except asyncio.CancelledError:
-            pass
 
 
 # Disable OpenAPI/Swagger docs in production to reduce attack surface
@@ -156,6 +150,7 @@ async def request_id_and_timing_middleware(request: Request, call_next: Any) -> 
 # ──────────────────────────────────────────────────────────────────────────────
 # Exception Handlers — Sanitized to never leak internal details
 # ──────────────────────────────────────────────────────────────────────────────
+
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(

@@ -43,7 +43,6 @@ async def test_security_headers_present_on_responses(client: AsyncClient) -> Non
     assert resp.headers.get("Cache-Control") == "no-store, no-cache, must-revalidate, private"
 
 
-
 @pytest.mark.asyncio
 async def test_payload_body_size_limit_enforcement(client: AsyncClient) -> None:
     """Verify request bodies exceeding 512KB are rejected with 413 Payload Too Large."""
@@ -191,7 +190,7 @@ async def test_reservation_expiry_cleanup_task(client: AsyncClient) -> None:
 
         class MockSessionFactory:
             async def __aenter__(self) -> AsyncSession:
-                return active_session
+                return active_session  # noqa: B023  (the loop body runs once)
 
             async def __aexit__(self, *args: object) -> None:
                 pass
@@ -208,4 +207,3 @@ async def test_reservation_expiry_cleanup_task(client: AsyncClient) -> None:
         await session.refresh(proposal)
         assert proposal.state == ProposalState.EXPIRED
         break
-

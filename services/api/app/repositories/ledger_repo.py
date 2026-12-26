@@ -124,7 +124,6 @@ class LedgerRepository(BaseRepository[BudgetLedgerEntry]):
             category_reserved_paise=category_reserved_paise,
         )
 
-
     async def list_by_policy(self, policy_id: uuid.UUID) -> Sequence[BudgetLedgerEntry]:
         stmt = (
             select(BudgetLedgerEntry)

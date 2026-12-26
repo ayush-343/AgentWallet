@@ -43,11 +43,7 @@ class AgentKeyRepository(BaseRepository[AgentApiKey]):
         result = await self.session.execute(stmt)
         return result.scalars().all()
 
-    async def get_by_id_and_user(
-        self, key_id: uuid.UUID, user_id: uuid.UUID
-    ) -> AgentApiKey | None:
-        stmt = select(AgentApiKey).where(
-            AgentApiKey.id == key_id, AgentApiKey.user_id == user_id
-        )
+    async def get_by_id_and_user(self, key_id: uuid.UUID, user_id: uuid.UUID) -> AgentApiKey | None:
+        stmt = select(AgentApiKey).where(AgentApiKey.id == key_id, AgentApiKey.user_id == user_id)
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()

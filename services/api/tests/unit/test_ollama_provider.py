@@ -18,4 +18,3 @@ async def test_ollama_fallback_when_unreachable() -> None:
     assert intent.purpose == "office supplies"
     assert intent.preferred_item_id == "paper-a4-ream"
     assert "paper" in intent.agent_rationale.lower()
-

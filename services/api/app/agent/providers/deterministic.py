@@ -112,7 +112,13 @@ class DeterministicLLMProvider(BaseLLMProvider):
             )
 
         # 6. Restricted Category: Casino Gaming / Bets
-        if "gambling" in lower or "chips" in lower or "casino" in lower or "poker" in lower or "bet" in lower:
+        if (
+            "gambling" in lower
+            or "chips" in lower
+            or "casino" in lower
+            or "poker" in lower
+            or "bet" in lower
+        ):
             return ParsedIntent(
                 raw_query=request_text,
                 purpose="gambling",
@@ -124,7 +130,14 @@ class DeterministicLLMProvider(BaseLLMProvider):
             )
 
         # 7. High-End Hardware: 4K / 5K Developer Display
-        if "monitor" in lower or "screen" in lower or "display" in lower or "4k" in lower or "5k" in lower or "retina" in lower:
+        if (
+            "monitor" in lower
+            or "screen" in lower
+            or "display" in lower
+            or "4k" in lower
+            or "5k" in lower
+            or "retina" in lower
+        ):
             return ParsedIntent(
                 raw_query=request_text,
                 purpose="hardware",

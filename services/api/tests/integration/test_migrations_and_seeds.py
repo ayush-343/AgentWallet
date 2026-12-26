@@ -35,11 +35,9 @@ def test_migrations_and_seeds(tmp_path: object) -> None:
         assert user is not None
         assert user.email == "admin@agentwallet.dev"
 
-
         policy = session.get(Policy, DEMO_POLICY_ID)
         assert policy is not None
-        assert policy.total_limit_paise == 1500000
-
+        assert policy.total_limit_paise == 2000000
 
         items = session.query(CatalogItem).all()
         assert len(items) == len(DEMO_CATALOG_ITEMS)

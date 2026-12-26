@@ -7,15 +7,19 @@ from __future__ import annotations
 import logging
 import re
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# The repo-root .env is shared with Docker; one in the working directory overrides it.
+ENV_FILES = (Path(__file__).resolve().parents[3] / ".env", Path(".env"))
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=ENV_FILES,
         env_file_encoding="utf-8",
         extra="ignore",
     )
@@ -27,22 +31,20 @@ class Settings(BaseSettings):
     CORS_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000"
     NEXT_PUBLIC_API_BASE_URL: str = "http://localhost:8000/api/v1"
 
-    # Database & Cache
-    DATABASE_URL: str = "postgresql+psycopg://agentwallet:agentwallet@db:5432/agentwallet"
-    REDIS_URL: str = "redis://redis:6379/0"
+    # Database (SQLite needs no setup; Docker Compose switches this to PostgreSQL)
+    DATABASE_URL: str = "sqlite+aiosqlite:///agentwallet.db"
 
     # Razorpay (Test Mode Only in Hackathon MVP)
-    NEXT_PUBLIC_RAZORPAY_KEY_ID: str = "rzp_test_replace_me"
-    RAZORPAY_KEY_ID: str = "rzp_test_replace_me"
+    NEXT_PUBLIC_RAZORPAY_KEY_ID: str = "rzp_test_mock_local"
+    RAZORPAY_KEY_ID: str = "rzp_test_mock_local"
     RAZORPAY_KEY_SECRET: str = "replace_me"
     RAZORPAY_WEBHOOK_SECRET: str = "replace_me"
     FEATURE_RAZORPAY_ENABLED: bool = True
 
-    # LLM Settings (Local Ollama / Deterministic / OpenAI)
-    LLM_PROVIDER: Literal["deterministic", "ollama", "openai"] = "deterministic"
+    # LLM settings
+    LLM_PROVIDER: Literal["deterministic", "ollama"] = "deterministic"
     OLLAMA_BASE_URL: str = "http://localhost:11434"
-    OLLAMA_MODEL: str = "llama3:latest"
-    OPENAI_API_KEY: str = ""
+    OLLAMA_MODEL: str = "qwen3.5:4b"
 
     @property
     def cors_origins_list(self) -> list[str]:
@@ -76,9 +78,6 @@ class Settings(BaseSettings):
 
             if self.RAZORPAY_KEY_ID != self.NEXT_PUBLIC_RAZORPAY_KEY_ID:
                 raise ValueError("RAZORPAY_KEY_ID and NEXT_PUBLIC_RAZORPAY_KEY_ID must match.")
-
-        if self.LLM_PROVIDER == "openai" and not self.OPENAI_API_KEY:
-            raise ValueError("OPENAI_API_KEY is required when LLM_PROVIDER is set to 'openai'.")
 
         return self
 
@@ -115,9 +114,9 @@ class SensitiveRedactor:
         return redacted
 
 
-def setup_logging(settings: Settings) -> None:
+def setup_logging() -> None:
     logging.basicConfig(
         level=logging.INFO,
-        format="%(asctime)s [%(levelname)s] [request_id=%(request_id)s] %(name)s: %(message)s",
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
         datefmt="%Y-%m-%d %H:%M:%S",
     )

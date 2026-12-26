@@ -7,8 +7,8 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, EmailStr, Field
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -41,7 +41,6 @@ class SessionInitRequest(BaseModel):
     organization: str | None = Field(default=None, max_length=100)
 
 
-
 @router.post("/api/v1/auth/session", response_model=UserProfileResponse)
 async def init_or_get_session(
     session_in: SessionInitRequest,
@@ -72,7 +71,9 @@ async def init_or_get_session(
         "email": user.email,
         "display_name": user.display_name,
         "organization": session_in.organization,
-        "created_at": user.created_at.isoformat() if hasattr(user, "created_at") and user.created_at else "",
+        "created_at": user.created_at.isoformat()
+        if hasattr(user, "created_at") and user.created_at
+        else "",
     }
 
 
@@ -86,5 +87,7 @@ async def get_my_profile(
         "email": current_user.email,
         "display_name": current_user.display_name,
         "organization": getattr(current_user, "organization", "Enterprise FinOps"),
-        "created_at": current_user.created_at.isoformat() if hasattr(current_user, "created_at") and current_user.created_at else "",
+        "created_at": current_user.created_at.isoformat()
+        if hasattr(current_user, "created_at") and current_user.created_at
+        else "",
     }

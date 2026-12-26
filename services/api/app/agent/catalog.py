@@ -42,4 +42,3 @@ class MockCatalogAdapter:
                 return items[0]
 
         return None
-

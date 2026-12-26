@@ -95,3 +95,42 @@ async def test_human_approval_and_rejection_flow(client: AsyncClient) -> None:
     assert rej_data["decision"] == "REJECTED"
     assert rej_data["state"] == "REJECTED"
     assert rej_data["reason"] == "Not needed right now"
+
+
+async def test_approvals_cannot_overspend_an_envelope(client: AsyncClient) -> None:
+    """Two ₹2,400 requests are pending on a ₹4,000 envelope. Only one can be approved."""
+    from app.dependencies import get_db
+
+    override_db = client._transport.app.dependency_overrides[get_db]  # type: ignore[attr-defined]
+    async for db_session in override_db():
+        await async_seed_demo_data(db_session)
+        break
+    policy_id = (await client.get("/api/v1/policies/active")).json()["id"]
+
+    pending = []
+    for _ in range(2):
+        run = await client.post(
+            "/api/v1/agent/runs",
+            json={
+                "policy_id": policy_id,
+                "request": "Buy Claude API quota",
+                "catalog_item_id": "anthropic-claude-quota",
+            },
+        )
+        assert run.json()["state"] == "PENDING_APPROVAL"
+        pending.append(run.json()["proposal_id"])
+
+    first = await client.post(f"/api/v1/proposals/{pending[0]}/approve", json={"reason": "ok"})
+    assert first.status_code == 200
+
+    second = await client.post(f"/api/v1/proposals/{pending[1]}/approve", json={"reason": "ok"})
+    assert second.status_code == 409
+    assert second.json()["error"]["code"] == "INSUFFICIENT_BUDGET"
+    assert "₹1,600.00" in second.json()["error"]["message"]
+
+    # The refused request is untouched, so it can still be rejected or approved later.
+    proposal = (await client.get(f"/api/v1/proposals/{pending[1]}")).json()
+    assert proposal["state"] == "PENDING_APPROVAL"
+    budget = (await client.get(f"/api/v1/policies/{policy_id}/budget")).json()
+    saas = next(e for e in budget["envelopes"] if e["category_code"] == "saas_subscriptions")
+    assert saas["committed_paise"] == 240000

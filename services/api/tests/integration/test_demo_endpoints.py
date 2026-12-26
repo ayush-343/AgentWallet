@@ -50,8 +50,8 @@ async def test_policy_budget_and_proposal_listing(client: AsyncClient) -> None:
     budget_res = await client.get(f"/api/v1/policies/{policy_id}/budget")
     assert budget_res.status_code == 200
     bdata = budget_res.json()
-    assert bdata["total_limit_paise"] == 1500000
-    assert bdata["available_budget_paise"] == 1500000
+    assert bdata["total_limit_paise"] == 2000000
+    assert bdata["available_budget_paise"] == 2000000
     assert bdata["total_reserved_paise"] == 0
     assert bdata["total_captured_paise"] == 0
 
@@ -67,8 +67,7 @@ async def test_policy_budget_and_proposal_listing(client: AsyncClient) -> None:
     assert budget_res_2.status_code == 200
     bdata_2 = budget_res_2.json()
     assert bdata_2["total_reserved_paise"] == 80000
-    assert bdata_2["available_budget_paise"] == 1420000
-
+    assert bdata_2["available_budget_paise"] == 1920000
 
     # 6. List proposals endpoint
     props_res = await client.get("/api/v1/proposals")

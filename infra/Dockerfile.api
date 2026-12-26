@@ -1,22 +1,23 @@
 FROM python:3.12-slim
 
-WORKDIR /workspace
+COPY --from=ghcr.io/astral-sh/uv:0.11 /uv /usr/local/bin/uv
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    PIP_NO_CACHE_DIR=1
+    UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    PATH="/workspace/services/api/.venv/bin:$PATH"
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    curl \
-    build-essential \
-    libpq-dev \
-    && rm -rf /var/lib/apt/lists/*
-
-COPY services/api/pyproject.toml /workspace/services/api/
+RUN useradd --create-home app && install -d -o app /workspace/services/api
 WORKDIR /workspace/services/api
-RUN pip install --upgrade pip && pip install -e .
+USER app
 
-COPY services/api /workspace/services/api
+# Dependencies come from the lockfile and are cached separately from the source.
+COPY --chown=app services/api/pyproject.toml services/api/uv.lock ./
+RUN uv sync --locked --no-install-project --no-cache
+
+COPY --chown=app services/api ./
+RUN uv sync --locked --no-cache
 
 EXPOSE 8000
 

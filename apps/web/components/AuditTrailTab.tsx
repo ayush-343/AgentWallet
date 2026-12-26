@@ -10,41 +10,37 @@ interface AuditTrailTabProps {
 }
 
 export function AuditTrailTab({ proposals, onRefresh }: AuditTrailTabProps) {
-  const [selectedProposal, setSelectedProposal] = useState<ProposalDetail | null>(
-    proposals.length > 0 ? proposals[0] : null
-  );
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selectedProposal = proposals.find((p) => p.id === selectedId) ?? proposals[0] ?? null;
+  const proposalId = selectedProposal?.id;
   const [timeline, setTimeline] = useState<AuditEvent[]>([]);
   const [isLoadingAudit, setIsLoadingAudit] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copiedPayloadId, setCopiedPayloadId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (proposals.length > 0 && !selectedProposal) {
-      setSelectedProposal(proposals[0]);
-    }
-  }, [proposals, selectedProposal]);
-
-  useEffect(() => {
-    if (!selectedProposal) {
-      setTimeline([]);
-      return;
-    }
+    if (!proposalId) return;
+    // Ignore a slow reply for a proposal the user has already moved away from.
+    let isCurrent = true;
 
     const fetchTimeline = async () => {
       setIsLoadingAudit(true);
       setErrorMsg(null);
       try {
-        const events = await api.getProposalAudit(selectedProposal.id);
-        setTimeline(events);
+        const events = await api.getProposalAudit(proposalId);
+        if (isCurrent) setTimeline(events);
       } catch (err: any) {
-        setErrorMsg(err.message || "Failed to load audit timeline");
+        if (isCurrent) setErrorMsg(err.message || "Failed to load audit timeline");
       } finally {
-        setIsLoadingAudit(false);
+        if (isCurrent) setIsLoadingAudit(false);
       }
     };
 
     fetchTimeline();
-  }, [selectedProposal]);
+    return () => {
+      isCurrent = false;
+    };
+  }, [proposalId, selectedProposal?.state]);
 
   const handleCopyPayload = (eventId: string, payload: Record<string, any>) => {
     navigator.clipboard.writeText(JSON.stringify(payload, null, 2));
@@ -85,7 +81,7 @@ export function AuditTrailTab({ proposals, onRefresh }: AuditTrailTabProps) {
                 return (
                   <button
                     key={prop.id}
-                    onClick={() => setSelectedProposal(prop)}
+                    onClick={() => setSelectedId(prop.id)}
                     className={`w-full text-left rounded-xl border p-3.5 transition-all ${
                       isSelected
                         ? "border-cyan-500/60 bg-slate-900 shadow-glow"

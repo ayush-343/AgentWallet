@@ -20,7 +20,7 @@ interface EnvelopeDraft {
 
 export function OnboardingWizard({
   onComplete,
-  defaultRazorpayKey = "rzp_test_TSlII0wBZMZ4Kk",
+  defaultRazorpayKey = "",
 }: OnboardingWizardProps) {
   const [step, setStep] = useState<number>(1);
   const [isSubmitting, setIsSubmitting] = useState(false);

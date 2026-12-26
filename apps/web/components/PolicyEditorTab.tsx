@@ -28,7 +28,7 @@ export function PolicyEditorTab({
     activePolicy?.purpose || "cloud infrastructure compute, generative ai api inference, saas tooling, and workstation equipment"
   );
   const [totalLimit, setTotalLimit] = useState(
-    ((activePolicy?.total_limit_paise || 1500000) / 100).toString()
+    ((activePolicy?.total_limit_paise || 2000000) / 100).toString()
   );
   const [dailyLimit, setDailyLimit] = useState(
     ((activePolicy?.daily_limit_paise || 1000000) / 100).toString()
@@ -66,7 +66,7 @@ export function PolicyEditorTab({
           {
             category_code: "cloud_compute",
             name: "Cloud & Infrastructure",
-            allocated_paise: 800000,
+            allocated_paise: 600000,
             recurring_period: "MONTHLY",
             per_tx_limit_paise: 400000,
             auto_approve_threshold_paise: 200000,
@@ -75,7 +75,7 @@ export function PolicyEditorTab({
           {
             category_code: "saas_subscriptions",
             name: "SaaS & AI APIs",
-            allocated_paise: 500000,
+            allocated_paise: 400000,
             recurring_period: "MONTHLY",
             per_tx_limit_paise: 250000,
             auto_approve_threshold_paise: 100000,
@@ -84,9 +84,9 @@ export function PolicyEditorTab({
           {
             category_code: "office_supplies",
             name: "Office Supplies",
-            allocated_paise: 200000,
+            allocated_paise: 1000000,
             recurring_period: "MONTHLY",
-            per_tx_limit_paise: 200000,
+            per_tx_limit_paise: 500000,
             auto_approve_threshold_paise: 100000,
             is_active: true,
           },

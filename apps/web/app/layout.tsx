@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import Script from "next/script";
 import "./globals.css";
 
@@ -13,6 +14,14 @@ const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
   variable: "--font-mono",
   display: "swap",
+});
+
+// "block" hides icons until the font is ready. "swap" would flash their names as text.
+const materialSymbols = localFont({
+  src: "../node_modules/material-symbols/material-symbols-outlined.woff2",
+  weight: "100 700",
+  variable: "--font-icons",
+  display: "block",
 });
 
 export const metadata: Metadata = {
@@ -35,9 +44,8 @@ export default function RootLayout({
         />
       </head>
       <body
-
         suppressHydrationWarning
-        className={`${inter.variable} ${jetbrainsMono.variable} font-sans min-h-screen bg-[#070B14] text-slate-100 antialiased selection:bg-cyan-500 selection:text-black`}
+        className={`${inter.variable} ${jetbrainsMono.variable} ${materialSymbols.variable} font-sans min-h-screen bg-[#070B14] text-slate-100 antialiased selection:bg-cyan-500 selection:text-black`}
       >
         {children}
       </body>

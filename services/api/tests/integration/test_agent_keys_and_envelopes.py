@@ -63,7 +63,7 @@ async def test_agent_key_crud_and_auth(client: AsyncClient) -> None:
     assert run_data["decision"] == "APPROVE"
     assert run_data["state"] == "APPROVED"
 
-    # 6. Execute run with unauthorized category using the same key -> DENY (AGENT_KEY_CATEGORY_UNAUTHORIZED)
+    # 6. Same key, unauthorized category -> DENY (AGENT_KEY_CATEGORY_UNAUTHORIZED)
     run_unauth_res = await client.post(
         "/api/v1/agent/runs",
         headers={"Authorization": f"Bearer {raw_api_key}"},

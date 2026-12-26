@@ -27,7 +27,7 @@ from app.domain.enums import (
     ProposalState,
     ReasonCode,
 )
-from app.ledger.service import LedgerService
+from app.ledger.service import InsufficientBudgetError, LedgerService
 from app.payment.service import PaymentService, PaymentStateError
 from app.policy_engine.explanations import explain_reason_code
 from app.repositories.proposal_repo import ProposalRepository
@@ -227,21 +227,25 @@ async def approve_proposal(
     await db.flush()
 
     category = (
-        proposal.item_snapshot.get("category")
-        if isinstance(proposal.item_snapshot, dict)
-        else None
+        proposal.item_snapshot.get("category") if isinstance(proposal.item_snapshot, dict) else None
     )
     # 3. Reserve Budget Atomically
-    await ledger_service.reserve_budget(
-        policy_id=proposal.policy_id,
-        proposal_id=proposal.id,
-        amount_paise=proposal.amount_paise,
-        category=category,
-        actor_type=ActorType.USER,
-        actor_id=str(current_user.id),
-        correlation_id=correlation_id,
-    )
-
+    try:
+        await ledger_service.reserve_budget(
+            policy_id=proposal.policy_id,
+            proposal_id=proposal.id,
+            amount_paise=proposal.amount_paise,
+            category=category,
+            actor_type=ActorType.USER,
+            actor_id=str(current_user.id),
+            correlation_id=correlation_id,
+        )
+    except InsufficientBudgetError as err:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "INSUFFICIENT_BUDGET", "message": str(err)},
+        ) from err
 
     # 4. Audit Log
     await audit_service.log_event(

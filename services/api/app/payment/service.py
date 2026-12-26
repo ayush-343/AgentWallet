@@ -269,9 +269,7 @@ class PaymentService:
                     "attempt_paise": attempt.amount_paise,
                 },
             )
-            raise InvalidSignatureError(
-                "Payment amount mismatch detected — potential tampering."
-            )
+            raise InvalidSignatureError("Payment amount mismatch detected — potential tampering.")
 
         # Update attempt & proposal
 

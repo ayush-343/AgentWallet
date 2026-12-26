@@ -14,13 +14,11 @@ Verifies:
 11. Demo state restoration
 """
 
-import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from httpx import AsyncClient
 
-from app.domain.enums import PolicyStatus, ProposalState
 from app.payment.adapter import RazorpayPaymentAdapter
 from seeds.seed_demo import async_seed_demo_data
 
@@ -109,7 +107,7 @@ async def test_failure_and_safety_hardening(client: AsyncClient) -> None:
             "proposal_id": prop_id,
             "razorpay_payment_id": "pay_fake_attacker_999",
             "razorpay_order_id": order_id,
-            "razorpay_signature": "0000000000000000000000000000000000000000000000000000000000000000",
+            "razorpay_signature": "0" * 64,
         },
     )
     assert forged_verify.status_code == 400

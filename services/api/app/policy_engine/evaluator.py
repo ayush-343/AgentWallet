@@ -205,7 +205,6 @@ def evaluate_policy(
                 )
             )
 
-
     # 3. Category Envelope Limits Evaluation
     matching_envelope = None
     for env in policy.envelopes:
@@ -454,4 +453,3 @@ def evaluate_policy(
             "merchant_id": proposal.merchant_id,
         },
     )
-

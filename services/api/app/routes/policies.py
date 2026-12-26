@@ -85,7 +85,7 @@ async def get_policy_budget(
     policy_service: PolicyService = Depends(get_policy_service),
     ledger_service: LedgerService = Depends(get_ledger_service),
 ) -> BudgetState:
-    """Get detailed derived budget balances (total, available, reserved, captured, daily, envelopes)."""
+    """Get derived budget balances: total, available, reserved, captured, daily, envelopes."""
     policy = await policy_service.get_by_id(policy_id, current_user.id)
     if not policy and current_user.id != DEMO_USER_ID:
         policy = await policy_service.get_by_id(policy_id, DEMO_USER_ID)
@@ -114,4 +114,3 @@ async def activate_policy(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "NOT_FOUND", "message": str(err)},
         ) from err
-

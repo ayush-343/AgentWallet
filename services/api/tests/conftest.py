@@ -2,6 +2,21 @@
 Pytest configuration and test fixtures.
 """
 
+import os
+import tempfile
+
+# Pinned before the app is imported, so tests ignore any local .env, never reach a
+# real database, and never call Razorpay.
+os.environ.update(
+    APP_ENV="test",
+    DATABASE_URL=f"sqlite+aiosqlite:///{tempfile.mkdtemp(prefix='agentwallet-tests-')}/app.db",
+    RAZORPAY_KEY_ID="rzp_test_mock_12345",
+    NEXT_PUBLIC_RAZORPAY_KEY_ID="rzp_test_mock_12345",
+    RAZORPAY_KEY_SECRET="mock_secret_12345",
+    RAZORPAY_WEBHOOK_SECRET="mock_webhook_secret_12345",
+    LLM_PROVIDER="deterministic",
+)
+
 from collections.abc import AsyncGenerator
 
 import pytest

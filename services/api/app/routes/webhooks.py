@@ -17,7 +17,6 @@ router = APIRouter(prefix="/api/v1/webhooks", tags=["Webhooks"])
 logger = logging.getLogger("agentwallet.webhooks")
 
 
-
 @router.post("/razorpay", response_model=WebhookResponse, status_code=status.HTTP_200_OK)
 async def razorpay_webhook(
     request: Request,
@@ -56,4 +55,3 @@ async def razorpay_webhook(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail={"code": "WEBHOOK_ERROR", "message": "Webhook processing failed."},
         ) from err
-

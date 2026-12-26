@@ -17,8 +17,9 @@ from app.db.session import get_sync_db_url
 
 config = context.config
 
-if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+# Only the alembic command line sets up logging. Inside the API, the app's own setup stays.
+if config.config_file_name is not None and config.attributes.get("configure_logging", True):
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 logger = logging.getLogger("alembic.env")
 
@@ -26,7 +27,7 @@ settings = get_settings()
 existing_url = config.get_main_option("sqlalchemy.url")
 if not existing_url:
     sync_url = get_sync_db_url(settings.DATABASE_URL)
-    config.set_main_option("sqlalchemy.url", sync_url)
+    config.set_main_option("sqlalchemy.url", sync_url.replace("%", "%%"))
 
 target_metadata = Base.metadata
 

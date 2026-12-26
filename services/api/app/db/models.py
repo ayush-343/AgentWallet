@@ -112,7 +112,6 @@ class AgentRun(Base, TimestampMixin):
     agent_key: Mapped[AgentApiKey | None] = relationship("AgentApiKey", lazy="selectin")
 
 
-
 class CatalogItem(Base, TimestampMixin):
     __tablename__ = "catalog_items"
 
@@ -361,4 +360,3 @@ class AgentApiKey(Base, TimestampMixin):
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     user: Mapped[User] = relationship("User", back_populates="agent_api_keys")
-

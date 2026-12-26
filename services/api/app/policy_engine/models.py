@@ -113,4 +113,3 @@ class EvaluationResult:
     trust_score: int
     rule_trace: list[RuleTraceItem]
     input_snapshot: dict[str, Any]
-

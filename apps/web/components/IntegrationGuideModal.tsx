@@ -247,7 +247,7 @@ if proposal["state"] == "APPROVED":
             <div className="space-y-4">
               <h3 className="font-semibold text-slate-100">How Category Envelopes Work</h3>
               <p className="text-xs text-slate-400">
-                Instead of giving an agent access to your entire ₹15,000 budget, you divide your wallet into envelopes:
+                Instead of giving an agent access to your entire ₹20,000 budget, you divide your wallet into envelopes:
               </p>
               <div className="space-y-2">
                 <div className="p-3 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between">
@@ -255,7 +255,7 @@ if proposal["state"] == "APPROVED":
                     <span className="material-symbols-outlined text-cyan-400">cloud</span>
                     <div>
                       <div className="text-xs font-semibold text-slate-200">Cloud Infrastructure & Compute</div>
-                      <div className="text-[11px] text-slate-400">Allocated: ₹8,000.00 / mo | Auto-Approve Cap: ₹2,000.00</div>
+                      <div className="text-[11px] text-slate-400">Allocated: ₹6,000.00 / mo | Auto-Approve Cap: ₹2,000.00</div>
                     </div>
                   </div>
                   <span className="text-xs font-mono text-cyan-400 font-semibold">Monthly Recurrence</span>
@@ -265,7 +265,7 @@ if proposal["state"] == "APPROVED":
                     <span className="material-symbols-outlined text-purple-400">token</span>
                     <div>
                       <div className="text-xs font-semibold text-slate-200">SaaS & Generative AI APIs</div>
-                      <div className="text-[11px] text-slate-400">Allocated: ₹5,000.00 / mo | Auto-Approve Cap: ₹1,000.00</div>
+                      <div className="text-[11px] text-slate-400">Allocated: ₹4,000.00 / mo | Auto-Approve Cap: ₹1,000.00</div>
                     </div>
                   </div>
                   <span className="text-xs font-mono text-purple-400 font-semibold">Monthly Recurrence</span>
@@ -275,7 +275,7 @@ if proposal["state"] == "APPROVED":
                     <span className="material-symbols-outlined text-amber-400">inventory_2</span>
                     <div>
                       <div className="text-xs font-semibold text-slate-200">Workplace & Facilities Operations</div>
-                      <div className="text-[11px] text-slate-400">Allocated: ₹2,000.00 / mo | Auto-Approve Cap: ₹1,000.00</div>
+                      <div className="text-[11px] text-slate-400">Allocated: ₹10,000.00 / mo | Auto-Approve Cap: ₹1,000.00</div>
                     </div>
                   </div>
                   <span className="text-xs font-mono text-amber-400 font-semibold">Monthly Recurrence</span>
@@ -309,7 +309,7 @@ if proposal["state"] == "APPROVED":
             onClick={onClose}
             className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs transition-colors"
           >
-            Got It, Let's Start
+            Got It, Let&apos;s Start
           </button>
         </div>
       </div>

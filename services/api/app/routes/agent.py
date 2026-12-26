@@ -77,7 +77,10 @@ async def create_agent_run(
         logger.error("Agent orchestration failed: %s", err, exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail={"code": "ORCHESTRATION_ERROR", "message": "Agent run failed. Please try again."},
+            detail={
+                "code": "ORCHESTRATION_ERROR",
+                "message": "Agent run failed. Please try again.",
+            },
         ) from err
 
     return AgentRunResponse(
@@ -98,4 +101,3 @@ async def create_agent_run(
         agent_rationale=outcome.agent_rationale,
         rule_trace=outcome.rule_trace,
     )
-

@@ -14,7 +14,6 @@ from app.audit.service import AuditService
 from app.db.models import AgentApiKey, User
 from app.dependencies import DEMO_USER_ID, get_current_user, get_db
 from app.domain.enums import ActorType, AggregateType
-
 from app.repositories.agent_key_repo import AgentKeyRepository, hash_api_key
 from app.schemas.agent_key import (
     AgentKeyCreate,
@@ -23,7 +22,6 @@ from app.schemas.agent_key import (
 )
 
 router = APIRouter(prefix="/api/v1/agent-keys", tags=["Agent Keys"])
-
 
 
 @router.post(
@@ -154,4 +152,3 @@ async def revoke_agent_key(
         },
     )
     await db.commit()
-

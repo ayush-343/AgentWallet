@@ -14,12 +14,20 @@ from app.domain.enums import PolicyDecision, PolicyStatus, ReasonCode
 
 
 class CategoryEnvelopeCreate(BaseModel):
-    category_code: str = Field(..., min_length=1, max_length=64, description="Category code (e.g. cloud_compute)")
-    name: str = Field(..., min_length=1, max_length=255, description="Display name for the envelope")
+    category_code: str = Field(
+        ..., min_length=1, max_length=64, description="Category code (e.g. cloud_compute)"
+    )
+    name: str = Field(
+        ..., min_length=1, max_length=255, description="Display name for the envelope"
+    )
     allocated_paise: int = Field(..., gt=0, description="Allocated amount in paise")
-    recurring_period: str = Field(default="MONTHLY", description="Cadence: NONE, DAILY, WEEKLY, MONTHLY")
+    recurring_period: str = Field(
+        default="MONTHLY", description="Cadence: NONE, DAILY, WEEKLY, MONTHLY"
+    )
     per_tx_limit_paise: int = Field(..., gt=0, description="Max spend for a single transaction")
-    auto_approve_threshold_paise: int = Field(..., ge=0, description="Threshold below which purchases are auto-approved")
+    auto_approve_threshold_paise: int = Field(
+        ..., ge=0, description="Threshold below which purchases are auto-approved"
+    )
     is_active: bool = Field(default=True)
 
 
@@ -73,13 +81,12 @@ class PolicyBase(BaseModel):
     expires_at: datetime | None = Field(
         default=None, description="Optional UTC expiration timestamp"
     )
-    envelopes: list[CategoryEnvelopeCreate] = Field(
-        default_factory=list, description="Granular category envelope allocations"
-    )
 
 
 class PolicyCreate(PolicyBase):
-    pass
+    envelopes: list[CategoryEnvelopeCreate] = Field(
+        default_factory=list, description="Granular category envelope allocations"
+    )
 
 
 class PolicyResponse(PolicyBase):
@@ -126,4 +133,3 @@ class PolicyEvaluationResponse(BaseModel):
     trust_score: int
     rule_trace: list[RuleTraceItemResponse]
     input_snapshot: dict[str, Any]
-

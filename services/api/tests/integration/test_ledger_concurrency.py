@@ -136,7 +136,7 @@ async def test_concurrent_budget_reservations_race_safety(
                 )
                 await s.commit()
                 return "SUCCESS"
-            except (InsufficientBudgetError, Exception):
+            except InsufficientBudgetError:
                 await s.rollback()
                 return "INSUFFICIENT_BUDGET"
 

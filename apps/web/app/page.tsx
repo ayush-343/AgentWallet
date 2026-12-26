@@ -10,8 +10,36 @@ import { OnboardingWizard } from "../components/OnboardingWizard";
 import { OverviewTab } from "../components/OverviewTab";
 import { PolicyEditorTab } from "../components/PolicyEditorTab";
 import { NavTab, Sidebar } from "../components/Sidebar";
-import { api } from "../lib/api";
+import { api, ApiError } from "../lib/api";
 import { AgentApiKey, BudgetState, Policy, ProposalDetail, UserProfile } from "../types";
+
+const PROFILE_STORAGE_KEY = "agentwallet_user_session";
+
+function readStoredProfile(): UserProfile | null {
+  try {
+    return JSON.parse(localStorage.getItem(PROFILE_STORAGE_KEY) ?? "null");
+  } catch {
+    return null;
+  }
+}
+
+/** A missing policy is a normal first-run state. Every other failure must be shown. */
+function nullIfNotFound(err: unknown): null {
+  if (err instanceof ApiError && err.status === 404) return null;
+  throw err;
+}
+
+async function fetchDashboard() {
+  const [policy, policies, keys, proposals, profile] = await Promise.all([
+    api.getActivePolicy().catch(nullIfNotFound),
+    api.listPolicies(),
+    api.listAgentKeys(),
+    api.listProposals(),
+    readStoredProfile() ?? api.getMyProfile(),
+  ]);
+  const budget = policy ? await api.getPolicyBudget(policy.id) : null;
+  return { policy, policies, keys, proposals, profile, budget };
+}
 
 export default function HomePage() {
   const [activeTab, setActiveTab] = useState<NavTab>("overview");
@@ -33,68 +61,27 @@ export default function HomePage() {
   const [isResetting, setIsResetting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Initialize user profile from localStorage on mount
-  useEffect(() => {
-    try {
-      const stored = localStorage.getItem("agentwallet_user_session");
-      if (stored) {
-        setUserProfile(JSON.parse(stored));
-      }
-    } catch {
-      // ignore parse errors
-    }
-  }, []);
+  const loadData = useCallback(
+    () =>
+      fetchDashboard()
+        .then((data) => {
+          setActivePolicy(data.policy);
+          setAllPolicies(data.policies);
+          setAgentKeys(data.keys);
+          setProposals(data.proposals);
+          setUserProfile(data.profile);
+          setBudget(data.budget);
+          setErrorMsg(null);
+        })
+        .catch((err: Error) => setErrorMsg(err.message || "Could not load AgentWallet data."))
+        .finally(() => setIsLoading(false)),
+    []
+  );
 
-  const loadData = useCallback(async () => {
+  const refresh = useCallback(() => {
     setIsLoading(true);
-    setErrorMsg(null);
-    try {
-      // 1. Load active policy and all policy versions
-      let policyRes: Policy | null = null;
-      try {
-        policyRes = await api.getActivePolicy();
-        setActivePolicy(policyRes);
-      } catch (err: any) {
-        // If 404, user hasn't created a policy yet
-        setActivePolicy(null);
-      }
-
-      const policiesRes = await api.listPolicies().catch(() => []);
-      setAllPolicies(policiesRes);
-
-      // 2. Load policy budget
-      if (policyRes) {
-        const budgetRes = await api.getPolicyBudget(policyRes.id);
-        setBudget(budgetRes);
-      } else {
-        setBudget(null);
-      }
-
-      // 3. Load Agent API Keys
-      const keysRes = await api.listAgentKeys().catch(() => []);
-      setAgentKeys(keysRes);
-
-      // 4. Load proposals
-      const proposalsRes = await api.listProposals().catch(() => []);
-      setProposals(proposalsRes);
-
-      // 5. Load user profile if not cached
-      if (!userProfile) {
-        const profile = await api.getMyProfile().catch(() => null);
-        if (profile) {
-          setUserProfile(profile);
-          localStorage.setItem("agentwallet_user_session", JSON.stringify(profile));
-        }
-      }
-    } catch (err: any) {
-      setErrorMsg(
-        err.message ||
-          "Failed to connect to AgentWallet API. Ensure backend services/api is running on port 8000."
-      );
-    } finally {
-      setIsLoading(false);
-    }
-  }, [userProfile]);
+    return loadData();
+  }, [loadData]);
 
   const handleResetDemo = useCallback(async () => {
     if (
@@ -159,7 +146,7 @@ export default function HomePage() {
     return (
       <OnboardingWizard
         onComplete={handleOnboardingComplete}
-        defaultRazorpayKey={process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || "rzp_test_TSlII0wBZMZ4Kk"}
+        defaultRazorpayKey={process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID}
       />
     );
   }
@@ -194,7 +181,7 @@ export default function HomePage() {
           activePolicy={activePolicy}
           budgetState={budget}
           userProfile={userProfile}
-          onRefresh={loadData}
+          onRefresh={refresh}
           onOpenGuide={() => setShowGuideModal(true)}
           onStartNewSetup={() => setShowOnboarding(true)}
           isLoading={isLoading}
@@ -209,7 +196,7 @@ export default function HomePage() {
                 <span>{errorMsg}</span>
               </div>
               <button
-                onClick={loadData}
+                onClick={refresh}
                 className="px-3 py-1.5 rounded-lg bg-rose-800/60 hover:bg-rose-700 text-white font-mono text-xs transition-colors"
               >
                 Retry
@@ -258,7 +245,7 @@ export default function HomePage() {
           )}
 
           {activeTab === "audit" && (
-            <AuditTrailTab proposals={proposals} onRefresh={loadData} />
+            <AuditTrailTab proposals={proposals} onRefresh={refresh} />
           )}
         </main>
       </div>

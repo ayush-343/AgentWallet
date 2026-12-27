@@ -14,8 +14,7 @@ from app.agent.providers.base import BaseLLMProvider
 from app.agent.providers.deterministic import DeterministicLLMProvider
 from app.agent.providers.ollama import OllamaLLMProvider
 from app.config import get_settings
-from app.db.models import AgentApiKey, User
-from app.dependencies import get_authenticated_agent_key, get_current_user, get_db
+from app.dependencies import Caller, get_caller, get_db
 from app.repositories.agent_key_repo import AgentKeyRepository
 from app.schemas.agent import AgentRunRequest, AgentRunResponse
 
@@ -27,8 +26,7 @@ logger = logging.getLogger("agentwallet.agent")
 async def create_agent_run(
     run_in: AgentRunRequest,
     request: Request,
-    current_user: User = Depends(get_current_user),
-    agent_key_auth: AgentApiKey | None = Depends(get_authenticated_agent_key),
+    caller: Caller = Depends(get_caller),
     db: AsyncSession = Depends(get_db),
     x_request_id: str | None = Header(default=None, alias="X-Request-ID"),
 ) -> AgentRunResponse:
@@ -36,11 +34,20 @@ async def create_agent_run(
     correlation_id = x_request_id or getattr(request.state, "request_id", None)
     settings = get_settings()
 
-    # Determine active agent key (from auth header or explicit request payload)
-    active_agent_key = agent_key_auth
-    if not active_agent_key and run_in.agent_key_id:
-        key_repo = AgentKeyRepository(db)
-        active_agent_key = await key_repo.get_by_id_and_user(run_in.agent_key_id, current_user.id)
+    # An agent always acts as itself. A person can choose which agent to run as.
+    agent_key = caller.agent_key
+    if not agent_key and run_in.agent_key_id:
+        agent_key = await AgentKeyRepository(db).get_by_id_and_user(
+            run_in.agent_key_id, caller.user.id
+        )
+        if not agent_key or not agent_key.is_usable:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "code": "AGENT_KEY_INACTIVE",
+                    "message": "This agent's key is revoked or expired, so it cannot buy anything.",
+                },
+            )
 
     # Determine LLM Provider (Deterministic by default, or Local Ollama)
     provider_name = (run_in.provider or settings.LLM_PROVIDER).lower()
@@ -57,12 +64,12 @@ async def create_agent_run(
 
     try:
         outcome = await orchestrator.execute_run(
-            user=current_user,
+            user=caller.user,
             policy_id=run_in.policy_id,
             request_text=run_in.request,
             catalog_item_id=run_in.catalog_item_id,
             correlation_id=correlation_id,
-            agent_key=active_agent_key,
+            agent_key=agent_key,
             is_price_surge=run_in.is_price_surge,
         )
         await db.commit()

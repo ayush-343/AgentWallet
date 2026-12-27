@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { MCP_CONFIG, PYTHON_AGENT } from "../lib/snippets";
 import { AgentApiKey } from "../types";
 
 interface AgentKeysTabProps {
@@ -258,25 +259,7 @@ export function AgentKeysTab({
               <span>Claude Desktop / Cursor config (mcp.json)</span>
               <button
                 onClick={() =>
-                  handleCopySecret(
-                    JSON.stringify(
-                      {
-                        mcpServers: {
-                          agentwallet: {
-                            command: "uv",
-                            args: ["run", "python", "-m", "app.mcp.server"],
-                            env: {
-                              AGENTWALLET_API_URL: "http://localhost:8000",
-                              AGENTWALLET_API_KEY: "agw_live_k8s_autoscaler_prod_token_9f8e7d6c5b4a3",
-                            },
-
-                          },
-                        },
-                      },
-                      null,
-                      2
-                    )
-                  )
+                  handleCopySecret(MCP_CONFIG)
                 }
                 className="text-cyan-400 hover:text-cyan-300"
               >
@@ -284,17 +267,7 @@ export function AgentKeysTab({
               </button>
             </div>
             <pre className="overflow-x-auto text-[11px] text-cyan-300 leading-relaxed">
-{`{
-  "mcpServers": {
-    "agentwallet": {
-      "command": "uv",
-      "args": ["run", "python", "-m", "app.mcp.server"],
-      "env": {
-        "AGENTWALLET_API_KEY": "agw_live_devops_secret_key_..."
-      }
-    }
-  }
-}`}
+{MCP_CONFIG}
             </pre>
           </div>
 
@@ -303,9 +276,7 @@ export function AgentKeysTab({
               <span>Python / REST API Integration</span>
               <button
                 onClick={() =>
-                  handleCopySecret(
-                    `import httpx\nres = httpx.post("http://localhost:8000/api/v1/agent/runs", headers={"Authorization": "Bearer agw_live_devops_..."}, json={"policy_id": "...", "request": "Order AWS compute credits"})`
-                  )
+                  handleCopySecret(PYTHON_AGENT)
                 }
                 className="text-cyan-400 hover:text-cyan-300"
               >
@@ -313,15 +284,7 @@ export function AgentKeysTab({
               </button>
             </div>
             <pre className="overflow-x-auto text-[11px] text-purple-300 leading-relaxed">
-{`import httpx
-
-headers = {"Authorization": "Bearer agw_live_devops_..."}
-payload = {
-    "policy_id": "00000000-0000-0000-0000-000000000002",
-    "request": "Purchase EC2 compute credits",
-    "is_price_surge": False
-}
-resp = httpx.post("http://localhost:8000/api/v1/agent/runs", headers=headers, json=payload)`}
+{PYTHON_AGENT}
             </pre>
           </div>
         </div>
@@ -329,7 +292,7 @@ resp = httpx.post("http://localhost:8000/api/v1/agent/runs", headers=headers, js
 
       {/* Create Key Modal */}
       {isCreateModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+        <div className="fixed inset-0 !m-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
           <div className="w-full max-w-lg p-6 rounded-2xl bg-[#0A0F1D] border border-cyan-500/30 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <h4 className="text-base font-bold text-slate-100 flex items-center gap-2">

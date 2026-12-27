@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { stateLabel, stateStyle } from "../lib/states";
 import { BudgetState, Policy, ProposalDetail } from "../types";
 import { NavTab } from "./Sidebar";
 
@@ -277,15 +278,6 @@ export function OverviewTab({
               proposals.slice(0, 5).map((prop) => {
                 const itemSnapshot = prop.item_snapshot || {};
                 const amountInr = (prop.amount_paise || 0) / 100;
-                let stateBadge = "bg-slate-800 text-slate-300 border-slate-700";
-                if (prop.state === "PAID" || prop.state === "APPROVED") {
-                  stateBadge = "bg-emerald-500/15 text-emerald-300 border-emerald-500/30";
-                } else if (prop.state === "PENDING_APPROVAL") {
-                  stateBadge = "bg-amber-500/15 text-amber-300 border-amber-500/30 animate-pulse";
-                } else if (prop.state === "DENIED" || prop.state === "REJECTED") {
-                  stateBadge = "bg-rose-500/15 text-rose-300 border-rose-500/30";
-                }
-
                 return (
                   <div
                     key={prop.id}
@@ -317,8 +309,8 @@ export function OverviewTab({
                           {new Date(prop.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                         </div>
                       </div>
-                      <span className={`px-2 py-0.5 text-[10px] font-mono font-semibold rounded-full border ${stateBadge}`}>
-                        {prop.state}
+                      <span className={`px-2 py-0.5 text-[11px] font-semibold rounded-full border ${stateStyle(prop.state)}`}>
+                        {stateLabel(prop.state)}
                       </span>
                     </div>
                   </div>

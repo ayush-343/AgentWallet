@@ -9,12 +9,14 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.policy import CategoryCode
+
 
 class AgentKeyCreate(BaseModel):
     name: str = Field(
         ..., min_length=2, max_length=255, description="Name or identifier of the agent"
     )
-    allowed_categories: list[str] = Field(
+    allowed_categories: list[CategoryCode] = Field(
         default_factory=list,
         description=(
             "Category envelopes the agent is authorized to spend in. "

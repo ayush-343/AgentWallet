@@ -15,10 +15,13 @@ from sqlalchemy import create_engine, make_url, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
+from app.agent.providers.deterministic import DeterministicLLMProvider
+from app.config import get_settings
 from app.db.migrate import run_migrations
 from app.dependencies import get_db
 from app.main import app
-from seeds.seed_demo import DEMO_POLICY_ID, async_seed_demo_data
+from seeds.seed_demo import async_seed_demo_data
+from tests.helpers import budget, buy, checkout, confirm, proposal, webhook
 
 POSTGRES_URL = os.getenv("TEST_POSTGRES_URL")
 
@@ -41,7 +44,7 @@ def database_url() -> Iterator[str]:
 async def postgres_client(database_url: str) -> AsyncGenerator[AsyncClient, None]:
     run_migrations(database_url)
     engine = create_async_engine(database_url, pool_size=15)
-    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    sessions = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
     async with sessions() as session:
         await async_seed_demo_data(session)
 
@@ -51,6 +54,7 @@ async def postgres_client(database_url: str) -> AsyncGenerator[AsyncClient, None
 
     app.dependency_overrides[get_db] = override_get_db
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        await client.post("/api/v1/auth/login", json={"password": get_settings().OWNER_PASSWORD})
         yield client
     app.dependency_overrides.clear()
     await engine.dispose()
@@ -59,22 +63,91 @@ async def postgres_client(database_url: str) -> AsyncGenerator[AsyncClient, None
 async def test_parallel_agents_neither_hang_nor_overspend(postgres_client: AsyncClient) -> None:
     """12 agents ask for ₹1,500 at once from a ₹6,000 envelope. Exactly 4 can have it."""
 
-    async def buy() -> dict[str, str]:
-        response = await postgres_client.post(
-            "/api/v1/agent/runs",
-            json={"policy_id": str(DEMO_POLICY_ID), "request": "Purchase AWS EC2 compute credits"},
-        )
-        assert response.status_code == 201, response.text
-        result: dict[str, str] = response.json()
-        return result
-
     async with asyncio.timeout(20):
-        results = await asyncio.gather(*(buy() for _ in range(12)))
+        results = await asyncio.gather(
+            *(buy(postgres_client, "Purchase AWS EC2 compute credits") for _ in range(12))
+        )
 
     states = [result["state"] for result in results]
     assert states.count("APPROVED") == 4
     assert states.count("DENIED") == 8
 
-    budget = (await postgres_client.get(f"/api/v1/policies/{DEMO_POLICY_ID}/budget")).json()
-    cloud = next(e for e in budget["envelopes"] if e["category_code"] == "cloud_compute")
+    cloud = (await budget(postgres_client))["envelopes"]["cloud_compute"]
     assert cloud["committed_paise"] == cloud["allocated_paise"] == 600000
+    await assert_chain_is_whole(postgres_client)
+
+
+async def assert_chain_is_whole(client: AsyncClient) -> None:
+    result = (await client.get("/api/v1/audit/verify")).json()
+    assert result["valid"], result["problem"]
+    assert result["count"] > 0
+
+
+async def test_browser_and_webhook_at_the_same_moment_spend_once(
+    postgres_client: AsyncClient,
+) -> None:
+    paper = (await buy(postgres_client, "Buy copier paper"))["proposal_id"]
+    order = await checkout(postgres_client, paper)
+
+    async with asyncio.timeout(20):
+        *_, first, second = await asyncio.gather(
+            confirm(postgres_client, paper, order),
+            confirm(postgres_client, paper, order),
+            webhook(postgres_client, "payment.captured", order, "evt_1"),
+            webhook(postgres_client, "payment.captured", order, "evt_2", id="pay_from_webhook_2"),
+        )
+
+    assert (first.status_code, second.status_code) == (200, 200)
+    assert (await proposal(postgres_client, paper))["state"] == "PAID"
+    assert (await budget(postgres_client))["total_captured_paise"] == 80000
+    await assert_chain_is_whole(postgres_client)
+
+
+async def test_two_checkouts_at_the_same_moment_share_one_order(
+    postgres_client: AsyncClient,
+) -> None:
+    """Two orders for one purchase could both be paid."""
+    paper = (await buy(postgres_client, "Buy copier paper"))["proposal_id"]
+    async with asyncio.timeout(20):
+        orders = await asyncio.gather(*(checkout(postgres_client, paper) for _ in range(5)))
+    assert len({order["order_id"] for order in orders}) == 1
+
+
+async def test_two_decisions_at_the_same_moment_leave_one(postgres_client: AsyncClient) -> None:
+    chair = (await buy(postgres_client, "Buy an ergonomic chair"))["proposal_id"]
+    path = f"/api/v1/proposals/{chair}"
+
+    async with asyncio.timeout(20):
+        responses = await asyncio.gather(
+            *(postgres_client.post(f"{path}/approve", json={}) for _ in range(3)),
+            *(postgres_client.post(f"{path}/reject", json={}) for _ in range(3)),
+        )
+
+    assert sorted(r.status_code for r in responses) == [200, 409, 409, 409, 409, 409]
+    state = (await proposal(postgres_client, chair))["state"]
+    reserved = (await budget(postgres_client))["total_reserved_paise"]
+    assert (state, reserved) in [("APPROVED", 450000), ("REJECTED", 0)]
+    await assert_chain_is_whole(postgres_client)
+
+
+async def test_a_slow_model_does_not_block_other_purchases(
+    postgres_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The wallet must not stay locked while a model thinks."""
+    thinking, answer = asyncio.Event(), asyncio.Event()
+    parse = DeterministicLLMProvider.parse_intent
+
+    async def slow_for_chairs(self: DeterministicLLMProvider, text: str) -> object:
+        if "chair" in text:
+            thinking.set()
+            await answer.wait()
+        return await parse(self, text)
+
+    monkeypatch.setattr(DeterministicLLMProvider, "parse_intent", slow_for_chairs)
+    async with asyncio.timeout(20):
+        slow = asyncio.create_task(buy(postgres_client, "Buy an ergonomic chair"))
+        await thinking.wait()
+        assert (await buy(postgres_client, "Buy copier paper"))["state"] == "APPROVED"
+        answer.set()
+        assert (await slow)["state"] == "PENDING_APPROVAL"
+    await assert_chain_is_whole(postgres_client)

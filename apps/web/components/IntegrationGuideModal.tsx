@@ -1,11 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import { MCP_CONFIG, PYTHON_AGENT } from "../lib/snippets";
 
 interface IntegrationGuideModalProps {
   isOpen: boolean;
   onClose: () => void;
-  agentKeyPrefix?: string;
 }
 
 type GuideTab = "architecture" | "mcp" | "python" | "envelopes" | "razorpay";
@@ -13,7 +13,6 @@ type GuideTab = "architecture" | "mcp" | "python" | "envelopes" | "razorpay";
 export function IntegrationGuideModal({
   isOpen,
   onClose,
-  agentKeyPrefix = "agw_live_k8s_autoscaler_prod_token_9f8e7d6c5b4a3",
 }: IntegrationGuideModalProps) {
   const [activeTab, setActiveTab] = useState<GuideTab>("architecture");
   const [copiedSection, setCopiedSection] = useState<string | null>(null);
@@ -25,51 +24,6 @@ export function IntegrationGuideModal({
     setCopiedSection(id);
     setTimeout(() => setCopiedSection(null), 2000);
   };
-
-  const mcpConfigSnippet = `{
-  "mcpServers": {
-    "agentwallet": {
-      "command": "python",
-      "args": [
-        "-m",
-        "agentwallet.mcp_server",
-        "--api-url",
-        "http://localhost:8000/api/v1",
-        "--api-key",
-        "${agentKeyPrefix}"
-      ]
-    }
-  }
-}`;
-
-  const pythonSnippet = `import requests
-
-API_URL = "http://localhost:8000/api/v1"
-AGENT_KEY = "${agentKeyPrefix}"
-
-# 1. Fetch Active Policy and Category Envelopes
-policy = requests.get(
-    f"{API_URL}/policies/active",
-    headers={"Authorization": f"Bearer {AGENT_KEY}"}
-).json()
-print(f"Connected to Policy: {policy['name']} (Limit: ₹{policy['total_limit_paise']/100:,.2f})")
-
-# 2. Submit Autonomous Procurement Request
-run_res = requests.post(
-    f"{API_URL}/agent/runs",
-    headers={"Authorization": f"Bearer {AGENT_KEY}"},
-    json={
-        "policy_id": policy["id"],
-        "request": "Provision AWS EC2 compute instances for inference",
-        "provider": "deterministic"
-    }
-).json()
-
-proposal = run_res["proposals"][0]
-print(f"Policy Decision: {proposal['evaluation']['decision']} (State: {proposal['state']})")
-if proposal["state"] == "APPROVED":
-    print("🟢 Budget atomically locked! Proceeding to checkout...")
-`;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-fadeIn">
@@ -83,9 +37,6 @@ if proposal["state"] == "APPROVED":
             <div>
               <h2 className="text-base font-semibold text-slate-100 flex items-center gap-2">
                 AgentWallet Integration & Quickstart Guide
-                <span className="px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-300 border border-cyan-500/20 text-[10px] font-mono">
-                  Production Ready
-                </span>
               </h2>
               <p className="text-xs text-slate-400">
                 Connect any AI Agent to Razorpay with deterministic budget envelopes & dual-ledger safety
@@ -206,7 +157,7 @@ if proposal["state"] == "APPROVED":
 
               <div className="relative rounded-xl bg-slate-950 border border-slate-800 p-4 font-mono text-xs text-cyan-300 overflow-x-auto">
                 <button
-                  onClick={() => copyToClipboard(mcpConfigSnippet, "mcp")}
+                  onClick={() => copyToClipboard(MCP_CONFIG, "mcp")}
                   className="absolute top-3 right-3 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs flex items-center gap-1 transition-all"
                 >
                   <span className="material-symbols-outlined text-sm">
@@ -214,7 +165,7 @@ if proposal["state"] == "APPROVED":
                   </span>
                   {copiedSection === "mcp" ? "Copied!" : "Copy Config"}
                 </button>
-                <pre>{mcpConfigSnippet}</pre>
+                <pre>{MCP_CONFIG}</pre>
               </div>
             </div>
           )}
@@ -222,7 +173,7 @@ if proposal["state"] == "APPROVED":
           {activeTab === "python" && (
             <div className="space-y-4">
               <div>
-                <h3 className="font-semibold text-slate-100">Autonomous Agent Python SDK Example</h3>
+                <h3 className="font-semibold text-slate-100">Connect from Python</h3>
                 <p className="text-xs text-slate-400 mt-1">
                   Run this script from any external bot or cron job to query budget envelopes and submit procurement proposals:
                 </p>
@@ -230,7 +181,7 @@ if proposal["state"] == "APPROVED":
 
               <div className="relative rounded-xl bg-slate-950 border border-slate-800 p-4 font-mono text-xs text-emerald-300 overflow-x-auto">
                 <button
-                  onClick={() => copyToClipboard(pythonSnippet, "py")}
+                  onClick={() => copyToClipboard(PYTHON_AGENT, "py")}
                   className="absolute top-3 right-3 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs flex items-center gap-1 transition-all"
                 >
                   <span className="material-symbols-outlined text-sm">
@@ -238,7 +189,7 @@ if proposal["state"] == "APPROVED":
                   </span>
                   {copiedSection === "py" ? "Copied!" : "Copy Code"}
                 </button>
-                <pre>{pythonSnippet}</pre>
+                <pre>{PYTHON_AGENT}</pre>
               </div>
             </div>
           )}
@@ -288,13 +239,13 @@ if proposal["state"] == "APPROVED":
             <div className="space-y-4">
               <h3 className="font-semibold text-slate-100">Razorpay Test Mode Checkout & Settlement</h3>
               <p className="text-xs text-slate-400">
-                AgentWallet is fully integrated with Razorpay Orders and Payments APIs:
+                How a purchase is paid. Without Razorpay keys the same steps run with a simulated payment, labelled as such:
               </p>
               <ol className="list-decimal list-inside space-y-2 text-xs text-slate-400">
                 <li><strong className="text-slate-200">Order Creation:</strong> When an item is approved (or manager clicks Approve), a Razorpay order is generated with receipt tracking.</li>
-                <li><strong className="text-slate-200">Checkout Modal:</strong> The standard Razorpay checkout modal opens with Test Cards and UPI simulators.</li>
+                <li><strong className="text-slate-200">Checkout Modal:</strong> The Razorpay checkout opens in test mode, where its test cards and UPI ids work.</li>
                 <li><strong className="text-slate-200">Signature Verification:</strong> The HMAC SHA256 signature is verified on the backend before budget state transitions from <code>RESERVED</code> to <code>CAPTURED</code>.</li>
-                <li><strong className="text-slate-200">Audit Trail:</strong> Every state change is immutably recorded with cryptographic hash links.</li>
+                <li><strong className="text-slate-200">Audit Trail:</strong> Every change is added to a signed chain. &quot;Verify log&quot; shows whether any record was altered or removed.</li>
               </ol>
             </div>
           )}

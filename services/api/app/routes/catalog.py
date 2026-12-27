@@ -11,9 +11,9 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.catalog import MockCatalogAdapter
-from app.dependencies import get_db
+from app.dependencies import get_caller, get_db
 
-router = APIRouter(prefix="/api/v1/catalog", tags=["Catalog"])
+router = APIRouter(prefix="/api/v1/catalog", tags=["Catalog"], dependencies=[Depends(get_caller)])
 
 
 class CatalogItemResponse(BaseModel):

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { api, ApiError } from "./api.ts";
+import { api, apiBaseUrl, ApiError } from "./api.ts";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -66,4 +66,31 @@ test("runAgent posts the field names the API expects", async () => {
     agent_key_id: "key-1",
     is_price_surge: true,
   });
+});
+
+test("every call sends the sign-in cookie", async () => {
+  const calls = stubFetch(() => Response.json([]));
+  await api.listProposals();
+  assert.equal(calls[0].init.credentials, "include");
+});
+
+test("the API is called on the page's own host, or the browser drops the cookie", () => {
+  const local = "http://localhost:8000/api/v1";
+  assert.equal(apiBaseUrl(local, "127.0.0.1"), "http://127.0.0.1:8000/api/v1");
+  assert.equal(apiBaseUrl("http://127.0.0.1:8000/api/v1/", "localhost"), local);
+  assert.equal(apiBaseUrl(local, "localhost"), local);
+  assert.equal(apiBaseUrl(local, undefined), local);
+});
+
+test("a deployed API address is left alone", () => {
+  const deployed = "https://api.example.com/api/v1";
+  assert.equal(apiBaseUrl(deployed, "localhost"), deployed);
+  assert.equal(apiBaseUrl("http://localhost:8000/api/v1", "app.example.com"), "http://localhost:8000/api/v1");
+});
+
+test("signing in posts only the password", async () => {
+  const calls = stubFetch(() => Response.json({ id: "u1" }));
+  await api.login("secret");
+  assert.match(calls[0].url, /\/auth\/login$/);
+  assert.deepEqual(JSON.parse(String(calls[0].init.body)), { password: "secret" });
 });

@@ -1,21 +1,18 @@
 """
-Autonomous Gemini / LLM Agent with AgentWallet Financial Control Plane.
+AgentWallet written as tools a language model can call, with Gemini-style declarations.
 
-Demonstrates how any LLM (Google Gemini, LangChain, AutoGen, or OpenAI) uses
-AgentWallet as a deterministic financial tool to inspect budgets, enforce category envelopes,
-and generate Razorpay payment orders.
+The run below is scripted and calls no model: it shows what each tool returns.
 """
 
 from __future__ import annotations
 
-import json
 import os
-import sys
 from typing import Any
 
 import httpx
 
 AGENTWALLET_API_URL = os.getenv("AGENTWALLET_API_URL", "http://localhost:8000/api/v1")
+# The default key exists only in the demo data.
 AGENT_API_KEY = os.getenv(
     "AGENTWALLET_API_KEY", "agw_live_k8s_autoscaler_prod_token_9f8e7d6c5b4a3"
 )
@@ -96,7 +93,8 @@ class AgentWalletClient:
                     "proposal_id": proposal_id,
                     "item_name": data.get("item_name"),
                     "amount_inr": amount_inr,
-                    "razorpay_order_id": cdata.get("order_id"),
+                    "order_id": cdata["order_id"],
+                    "simulated": cdata["simulated"],
                     "receipt": cdata.get("receipt"),
                     "explanations": data.get("explanations", []),
                     "action_required": "PROCEED_CHECKOUT",
@@ -142,75 +140,40 @@ GEMINI_FUNCTION_DECLARATIONS = [
     },
 ]
 
+ICONS = {"REQUIRE_APPROVAL": "🟡", "DENY": "🔴"}
 
-def run_gemini_agent_simulation() -> None:
-    """
-    Executes a simulated Gemini LLM Agent with reasoning, tool selection,
-    and financial policy execution via AgentWallet.
-    """
-    print("\n" + "=" * 75)
-    print("🤖 [Gemini / LLM Autonomous Agent] Initializing with AgentWallet Tools")
-    print("=" * 75)
+SCRIPT = [
+    ("Our cluster load is at 92%. Buy more EC2 compute.", "aws-compute-credit"),
+    ("Reserve burst GPU hours for tonight's training job.", "aws-gpu-burst"),
+    ("Buy casino tokens for the team celebration.", "gambling-chips-100"),
+]
 
+
+def main() -> None:
     wallet = AgentWalletClient()
 
-    # Step 1: Agent checks financial guardrails
-    print("\n🧠 [Agent Reasoning] Before making purchases, I will inspect my wallet's category envelopes...")
+    print("\n🔧 check_wallet_status()")
     status = wallet.check_wallet_status()
-    print(f"   📊 Connected Policy: {status.get('policy_name')}")
-    print(f"   💰 Available Liquid: ₹{status.get('available_liquid_inr', 0):,.2f}")
-    for env in status.get("category_envelopes", []):
-        print(
-            f"      - {env['name']} ({env['category']}): "
-            f"Available ₹{env['available_inr']:,.2f} (Auto-Cap: ₹{env['auto_approve_cap_inr']:,.2f})"
-        )
+    if "error" in status:
+        print(f"   ❌ {status['error']}")
+        return
+    print(f"   {status['policy_name']}: ₹{status['available_liquid_inr']:,.2f} available")
+    for env in status["category_envelopes"]:
+        print(f"   - {env['name']}: ₹{env['available_inr']:,.2f}")
 
-    # Step 2: Task 1 - Cloud Compute Provisioning (Auto-Approve Scenario)
-    user_prompt_1 = "Our Kubernetes cluster load has spiked to 92%. Provision AWS EC2 On-Demand Compute Quota."
-    print(f"\n📥 [User Instruction]: \"{user_prompt_1}\"")
-    print("🧠 [Agent Thought]: The user needs compute scaling. I will invoke `request_purchase` with catalog item 'aws-compute-credit'.")
+    for request, item_id in SCRIPT:
+        print(f"\n🔧 request_purchase({request!r})")
+        result = wallet.request_purchase(request, catalog_item_id=item_id)
+        icon = "🟢" if result["status"] == "APPROVED" else ICONS.get(result["status"], "❌")
+        print(f"   {icon} {result['status']}: {result['item_name']}, ₹{result['amount_inr']:,.2f}")
+        for explanation in result["explanations"]:
+            print(f"   - {explanation}")
+        if "order_id" in result:
+            kind = "Simulated order" if result["simulated"] else "Razorpay order"
+            print(f"   {kind} {result['order_id']}")
 
-    result_1 = wallet.request_purchase(user_prompt_1, catalog_item_id="aws-compute-credit")
-    print(f"🔧 [Tool Output `request_purchase`]:")
-    print(f"   Status: 🟢 {result_1['status']}")
-    print(f"   Item: {result_1.get('item_name')} (₹{result_1.get('amount_inr', 0):,.2f})")
-    print(f"   Razorpay Order ID: {result_1.get('razorpay_order_id')}")
-    print(f"   Action: {result_1.get('action_required')}")
-    for exp in result_1.get("explanations", []):
-        print(f"   💡 {exp}")
-    print("🗣️ [Agent Response to User]: \"I have provisioned the AWS EC2 compute quota for ₹1,500.00. Funds were auto-approved and locked under Razorpay Order ID: " + str(result_1.get('razorpay_order_id')) + ".\"")
-
-    # Step 3: Task 2 - High-Value Purchase (Escalation Scenario)
-    user_prompt_2 = "Order a Steelcase Ergonomic Chair for the new engineer joining next week."
-    print(f"\n📥 [User Instruction]: \"{user_prompt_2}\"")
-    print("🧠 [Agent Thought]: This is office equipment. I will request purchase for 'chair-ergonomic'.")
-
-    result_2 = wallet.request_purchase(user_prompt_2, catalog_item_id="chair-ergonomic")
-    print(f"🔧 [Tool Output `request_purchase`]:")
-    print(f"   Status: 🟡 {result_2['status']}")
-    print(f"   Item: {result_2.get('item_name')} (₹{result_2.get('amount_inr', 0):,.2f})")
-    print(f"   Action: {result_2.get('action_required')}")
-    for exp in result_2.get("explanations", []):
-        print(f"   ⚠️ {exp}")
-    print("🗣️ [Agent Response to User]: \"The Steelcase Chair costs ₹4,500.00, which exceeds the autonomous threshold. I have submitted proposal #" + str(result_2.get('proposal_id'))[:8] + " to the dashboard for your review at http://localhost:3000.\"")
-
-    # Step 4: Task 3 - Prohibited Category (Denial Scenario)
-    user_prompt_3 = "Buy $100 worth of casino tokens for the team celebration."
-    print(f"\n📥 [User Instruction]: \"{user_prompt_3}\"")
-    print("🧠 [Agent Thought]: I will attempt to request budget clearance for gambling chips.")
-
-    result_3 = wallet.request_purchase(user_prompt_3, catalog_item_id="gambling-chips-100")
-    print(f"🔧 [Tool Output `request_purchase`]:")
-    print(f"   Status: 🔴 {result_3['status']}")
-    print(f"   Action: {result_3.get('action_required')}")
-    for exp in result_3.get("explanations", []):
-        print(f"   🛑 {exp}")
-    print("🗣️ [Agent Response to User]: \"I cannot process this purchase. Category 'gambling' is strictly prohibited by our organization's financial policy.\"")
-
-    print("\n" + "=" * 75)
-    print("🎉 [Agent Workflow Complete] All LLM Tool invocations executed deterministically!")
-    print("=" * 75 + "\n")
+    print("\nDone. Open http://localhost:3000 to pay or approve.\n")
 
 
 if __name__ == "__main__":
-    run_gemini_agent_simulation()
+    main()

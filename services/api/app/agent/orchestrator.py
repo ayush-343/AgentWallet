@@ -16,7 +16,8 @@ from app.agent.catalog import MockCatalogAdapter
 from app.agent.providers.base import BaseLLMProvider
 from app.agent.providers.deterministic import DeterministicLLMProvider
 from app.audit.service import AuditService
-from app.db.models import AgentApiKey, AgentRun, PolicyEvaluation, Proposal, User
+from app.db.models import AgentApiKey, AgentRun, Policy, PolicyEvaluation, Proposal, User
+from app.domain import clock
 from app.domain.enums import (
     ActorType,
     AgentRunState,
@@ -30,15 +31,16 @@ from app.ledger.service import LedgerService
 from app.policy_engine import (
     CategoryEnvelopeSnapshot,
     EvaluationResult,
-    LedgerSummarySnapshot,
     NormalizedProposal,
     PolicySnapshot,
     evaluate_policy,
 )
-from app.policy_engine.explanations import explain_reason_code
+from app.policy_engine.explanations import explain_decision
 from app.repositories.ledger_repo import LedgerRepository
 from app.repositories.policy_repo import PolicyRepository
+from app.repositories.price_repo import PriceRepository
 from app.repositories.proposal_repo import ProposalRepository
+from app.repositories.wallet_repo import lock_wallet
 
 
 @dataclass(frozen=True)
@@ -71,6 +73,7 @@ class AgentOrchestrator:
         self.policy_repo = PolicyRepository(session)
         self.proposal_repo = ProposalRepository(session)
         self.ledger_repo = LedgerRepository(session)
+        self.price_repo = PriceRepository(session)
         self.ledger_service = LedgerService(session)
         self.audit_service = AuditService(session)
         self.catalog_adapter = MockCatalogAdapter(session)
@@ -108,6 +111,7 @@ class AgentOrchestrator:
         await self.session.flush()
 
         await self.audit_service.log_event(
+            user_id=user.id,
             aggregate_type=AggregateType.AGENT_RUN,
             aggregate_id=str(agent_run.id),
             event_type="RUN_CREATED",
@@ -116,6 +120,47 @@ class AgentOrchestrator:
             correlation_id=corr_id,
             payload={"request": request_text, "policy_id": str(policy.id)},
         )
+        # Saved before the model is asked. That can take seconds, and the wallet must not stay
+        # locked meanwhile. It also means a run that fails is still on record.
+        await self.session.commit()
+
+        user_id, run_id = user.id, agent_run.id
+        try:
+            return await self._propose_and_decide(
+                user, policy, agent_run, catalog_item_id, agent_key, is_price_surge
+            )
+        except Exception as err:
+            await self.session.rollback()
+            await self._mark_failed(user_id, run_id, err, corr_id)
+            raise
+
+    async def _mark_failed(
+        self, user_id: uuid.UUID, run_id: uuid.UUID, err: Exception, correlation_id: str
+    ) -> None:
+        run = await self.session.get_one(AgentRun, run_id)
+        run.state = AgentRunState.FAILED
+        await self.audit_service.log_event(
+            user_id=user_id,
+            aggregate_type=AggregateType.AGENT_RUN,
+            aggregate_id=str(run_id),
+            event_type="RUN_FAILED",
+            actor_type=ActorType.SYSTEM,
+            correlation_id=correlation_id,
+            payload={"error": str(err) if isinstance(err, ValueError) else type(err).__name__},
+        )
+        await self.session.commit()
+
+    async def _propose_and_decide(
+        self,
+        user: User,
+        policy: Policy,
+        agent_run: AgentRun,
+        catalog_item_id: str | None,
+        agent_key: AgentApiKey | None,
+        is_price_surge: bool,
+    ) -> OrchestrationOutcome:
+        """Turn a saved run into a proposal, and decide what happens to it."""
+        request_text, corr_id = agent_run.input_text, agent_run.correlation_id
 
         # 3. Intent Parsing (INTENT_PARSED)
         intent = await self.llm_provider.parse_intent(request_text)
@@ -129,8 +174,6 @@ class AgentOrchestrator:
             category=intent.category_hint,
         )
         if not catalog_item:
-            agent_run.state = AgentRunState.FAILED
-            await self.session.flush()
             raise ValueError("Catalog item not found for intent")
 
         agent_run.state = AgentRunState.ITEM_SELECTED
@@ -167,6 +210,7 @@ class AgentOrchestrator:
         await self.session.flush()
 
         await self.audit_service.log_event(
+            user_id=user.id,
             aggregate_type=AggregateType.PROPOSAL,
             aggregate_id=str(proposal.id),
             event_type="PROPOSAL_CREATED",
@@ -181,18 +225,12 @@ class AgentOrchestrator:
             },
         )
 
-        # 6. Policy Evaluation. The lock comes first, so the balance cannot change between the
-        # decision and the reservation.
-        await self.policy_repo.lock_for_update(policy.id)
+        # 6. Policy Evaluation. The lock comes first, so neither the balance nor the policy can
+        # change between the decision and the reservation.
+        await lock_wallet(self.session, user.id)
+        await self.policy_repo.get_by_id(policy.id)
         eval_time = datetime.now(UTC)
-        ledger_summary = await self.ledger_repo.get_summary_for_policy(policy.id)
-        ledger_snapshot = LedgerSummarySnapshot(
-            total_reserved_paise=ledger_summary.total_reserved_paise,
-            total_captured_paise=ledger_summary.total_captured_paise,
-            daily_spent_paise=ledger_summary.daily_spent_paise,
-            category_spent_paise=ledger_summary.category_spent_paise,
-            category_reserved_paise=ledger_summary.category_reserved_paise,
-        )
+        ledger_snapshot = await self.ledger_repo.get_summary(user.id, policy.envelopes)
 
         envelope_snapshots = [
             CategoryEnvelopeSnapshot(
@@ -229,10 +267,13 @@ class AgentOrchestrator:
             envelopes=envelope_snapshots,
         )
 
+        today = clock.today()
+        usual_price = await self.price_repo.usual_price(catalog_item.id, today)
+        await self.price_repo.record(catalog_item, today)
+
         trust_inputs = catalog_item.trust_inputs or {}
-        active_key = agent_key or getattr(agent_run, "agent_key", None)
-        agent_allowed_cats = active_key.allowed_categories if active_key else None
-        agent_max_cap = active_key.max_tx_amount_paise if active_key else None
+        agent_allowed_cats = agent_key.allowed_categories if agent_key else None
+        agent_max_cap = agent_key.max_tx_amount_paise if agent_key else None
 
         normalized_prop = NormalizedProposal(
             proposal_id=proposal.id,
@@ -245,11 +286,13 @@ class AgentOrchestrator:
             currency=catalog_item.currency,
             purpose=intent.purpose,
             agent_rationale=intent.agent_rationale,
-            is_new_merchant=trust_inputs.get("is_new_merchant", False),
-            is_verified_merchant=trust_inputs.get("is_verified_merchant", True),
+            merchant_purchases=await self.proposal_repo.count_paid(
+                user.id, catalog_item.merchant_id
+            ),
+            is_verified_merchant=trust_inputs.get("is_verified_merchant", False),
             is_high_risk_category=trust_inputs.get("is_high_risk_category", False),
-            is_price_outlier=is_price_surge or trust_inputs.get("is_price_outlier", False),
-            is_price_surge=is_price_surge,
+            usual_price_paise=usual_price,
+            agent_reported_surge=is_price_surge,
             user_requested_review=intent.user_requested_review,
             agent_allowed_categories=agent_allowed_cats,
             agent_max_tx_amount_paise=agent_max_cap,
@@ -292,6 +335,7 @@ class AgentOrchestrator:
         await self.session.flush()
 
         await self.audit_service.log_event(
+            user_id=user.id,
             aggregate_type=AggregateType.EVALUATION,
             aggregate_id=str(policy_eval_record.id),
             event_type="POLICY_EVALUATED",
@@ -332,32 +376,13 @@ class AgentOrchestrator:
         agent_run.state = AgentRunState.COMPLETED
         await self.session.flush()
 
-        # Explanations
-        explanations = [
-            explain_reason_code(
-                rc,
-                {
-                    "amount_paise": proposal.amount_paise,
-                    "threshold_paise": policy.approval_threshold_paise,
-                    "per_tx_limit": policy.per_transaction_limit_paise,
-                    "available_budget": policy.total_limit_paise
-                    - ledger_snapshot.total_committed_paise,
-                    "category": catalog_item.category,
-                    "merchant_id": catalog_item.merchant_id,
-                    "trust_score": eval_result.trust_score,
-                    "min_required": policy.min_trust_score_auto_approve,
-                },
-            )
-            for rc in eval_result.reason_codes
-        ]
-
         return OrchestrationOutcome(
             run_id=agent_run.id,
             proposal_id=proposal.id,
             state=ProposalState(proposal.state),
             decision=eval_result.decision,
             reason_codes=eval_result.reason_codes,
-            explanations=explanations,
+            explanations=explain_decision(eval_result.decision, rule_trace_dicts),
             risk_score=eval_result.risk_score,
             trust_score=eval_result.trust_score,
             next_action=next_action,

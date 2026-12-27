@@ -7,23 +7,20 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.service import AuditService
-from app.db.models import BudgetLedgerEntry
+from app.db.models import BudgetLedgerEntry, Policy
+from app.domain import clock
 from app.domain.enums import ActorType, AggregateType, LedgerEntryStatus, LedgerKind
 from app.repositories.ledger_repo import LedgerRepository
 from app.repositories.policy_repo import PolicyRepository
+from app.repositories.wallet_repo import lock_wallet
 
 
 class InsufficientBudgetError(Exception):
-    """Raised when available budget is less than the requested amount."""
-
-    def __init__(self, message: str, details: dict[str, Any] | None = None) -> None:
-        super().__init__(message)
-        self.details = details or {}
+    """Raised when a purchase does not fit the total, daily or envelope limit."""
 
 
 class InvalidLedgerStateError(Exception):
@@ -78,13 +75,13 @@ class LedgerService:
         if not policy:
             raise ValueError(f"Policy {policy_id} not found")
 
-        summary = await self.ledger_repo.get_summary_for_policy(policy_id, target_date)
+        summary = await self.ledger_repo.get_summary(policy.user_id, policy.envelopes, target_date)
         committed = summary.total_committed_paise
         available = max(0, policy.total_limit_paise - committed)
         daily_remaining = max(0, policy.daily_limit_paise - summary.daily_spent_paise)
 
         envelopes_state: list[EnvelopeBudgetState] = []
-        for env in getattr(policy, "envelopes", []):
+        for env in policy.envelopes:
             spent = summary.category_spent_paise.get(env.category_code, 0)
             reserved = summary.category_reserved_paise.get(env.category_code, 0)
             env_committed = spent + reserved
@@ -120,6 +117,36 @@ class LedgerService:
             envelopes=envelopes_state,
         )
 
+    async def _over_limit(
+        self, policy: Policy, amount_paise: int, category: str | None
+    ) -> InsufficientBudgetError | None:
+        """The first limit this amount would break, or None if it fits."""
+        summary = await self.ledger_repo.get_summary(policy.user_id, policy.envelopes)
+        amount = f"₹{amount_paise / 100:,.2f}"
+
+        available = policy.total_limit_paise - summary.total_committed_paise
+        if amount_paise > available:
+            return InsufficientBudgetError(
+                f"Insufficient available budget. Requested: {amount}, "
+                f"available: ₹{available / 100:,.2f} of ₹{policy.total_limit_paise / 100:,.2f}."
+            )
+        daily_remaining = policy.daily_limit_paise - summary.daily_spent_paise
+        if amount_paise > daily_remaining:
+            return InsufficientBudgetError(
+                f"Daily limit exceeded. Requested: {amount}, "
+                f"left today: ₹{daily_remaining / 100:,.2f}."
+            )
+        for envelope in policy.envelopes:
+            if envelope.category_code != category or not envelope.is_active:
+                continue
+            left = envelope.allocated_paise - summary.get_category_committed_paise(category)
+            if amount_paise > left:
+                return InsufficientBudgetError(
+                    f"The '{envelope.name}' envelope has ₹{left / 100:,.2f} left, "
+                    f"which does not cover {amount}."
+                )
+        return None
+
     async def reserve_budget(
         self,
         policy_id: uuid.UUID,
@@ -131,65 +158,27 @@ class LedgerService:
         correlation_id: str | None = None,
     ) -> BudgetLedgerEntry:
         """
-        Atomically reserve budget for an approved proposal under row locking.
+        Reserve budget for an approved proposal, under the wallet lock.
+        The limits are those of the active policy, which may be newer than `policy_id`.
         """
         if amount_paise <= 0:
             raise ValueError("Amount must be positive integer paise")
 
-        # 1. Acquire row lock on policy in DB
-        policy = await self.policy_repo.lock_for_update(policy_id)
+        # 1. Lock the wallet, then read the limits
+        policy = await self.policy_repo.get_by_id(policy_id)
         if not policy:
             raise ValueError(f"Policy {policy_id} not found")
+        await lock_wallet(self.session, policy.user_id)
+        policy = await self.policy_repo.get_active_by_user(policy.user_id) or policy
 
         # 2. Check for existing active reservation (idempotency)
         existing = await self.ledger_repo.get_active_reservation(proposal_id)
         if existing:
             return existing
 
-        # 3. Calculate currently committed spend inside lock
-        summary = await self.ledger_repo.get_summary_for_policy(policy_id)
-        available = policy.total_limit_paise - summary.total_committed_paise
-
-        if amount_paise > available:
-            raise InsufficientBudgetError(
-                f"Insufficient available budget. Requested: ₹{amount_paise / 100:.2f}, "
-                f"Available: ₹{available / 100:.2f}",
-                details={
-                    "requested_paise": amount_paise,
-                    "available_paise": available,
-                    "total_limit_paise": policy.total_limit_paise,
-                    "total_committed_paise": summary.total_committed_paise,
-                },
-            )
-
-        daily_remaining = policy.daily_limit_paise - summary.daily_spent_paise
-        if amount_paise > daily_remaining:
-            raise InsufficientBudgetError(
-                f"Daily limit exceeded. Requested: ₹{amount_paise / 100:.2f}, "
-                f"Daily remaining: ₹{daily_remaining / 100:.2f}",
-                details={
-                    "requested_paise": amount_paise,
-                    "daily_remaining_paise": daily_remaining,
-                    "daily_limit_paise": policy.daily_limit_paise,
-                },
-            )
-
-        envelope = next((e for e in policy.envelopes if e.category_code == category), None)
-        if envelope and category:
-            envelope_committed = summary.category_spent_paise.get(
-                category, 0
-            ) + summary.category_reserved_paise.get(category, 0)
-            envelope_remaining = envelope.allocated_paise - envelope_committed
-            if amount_paise > envelope_remaining:
-                raise InsufficientBudgetError(
-                    f"The '{envelope.name}' envelope has ₹{envelope_remaining / 100:,.2f} left, "
-                    f"which does not cover ₹{amount_paise / 100:,.2f}.",
-                    details={
-                        "requested_paise": amount_paise,
-                        "envelope": envelope.category_code,
-                        "envelope_remaining_paise": envelope_remaining,
-                    },
-                )
+        # 3. Check the limits against what is committed now
+        if problem := await self._over_limit(policy, amount_paise, category):
+            raise problem
 
         # 4. Create active reservation entry
         entry = BudgetLedgerEntry(
@@ -198,13 +187,14 @@ class LedgerService:
             category=category,
             kind=LedgerKind.RESERVE,
             amount_paise=amount_paise,
-            effective_date=date.today(),
+            effective_date=clock.today(),
             status=LedgerEntryStatus.ACTIVE,
         )
         await self.ledger_repo.create(entry)
 
         # 5. Emit audit event
         await self.audit_service.log_event(
+            user_id=policy.user_id,
             aggregate_type=AggregateType.LEDGER,
             aggregate_id=str(entry.id),
             event_type="BUDGET_RESERVED",
@@ -223,6 +213,22 @@ class LedgerService:
 
         return entry
 
+    async def _lock_reservation(
+        self, proposal_id: uuid.UUID
+    ) -> tuple[BudgetLedgerEntry, Policy] | None:
+        """
+        Lock the wallet, then read the latest reservation, which may have just changed, and the
+        policy whose limits apply now.
+        """
+        entry = await self.ledger_repo.get_latest(proposal_id, LedgerKind.RESERVE)
+        policy = await self.policy_repo.get_by_id(entry.policy_id) if entry else None
+        if not policy:
+            return None
+        await lock_wallet(self.session, policy.user_id)
+        policy = await self.policy_repo.get_active_by_user(policy.user_id) or policy
+        entry = await self.ledger_repo.get_latest(proposal_id, LedgerKind.RESERVE)
+        return (entry, policy) if entry else None
+
     async def release_reservation(
         self,
         proposal_id: uuid.UUID,
@@ -234,12 +240,10 @@ class LedgerService:
         """
         Release an active budget reservation.
         """
-        active_res = await self.ledger_repo.get_active_reservation(proposal_id)
-        if not active_res:
+        found = await self._lock_reservation(proposal_id)
+        if not found or found[0].status != LedgerEntryStatus.ACTIVE:
             return None
-
-        # Lock policy to serialize budget modifications
-        await self.policy_repo.lock_for_update(active_res.policy_id)
+        active_res, policy = found
 
         active_res.status = LedgerEntryStatus.RELEASED
 
@@ -250,12 +254,13 @@ class LedgerService:
             category=active_res.category,
             kind=LedgerKind.RELEASE,
             amount_paise=active_res.amount_paise,
-            effective_date=date.today(),
+            effective_date=clock.today(),
             status=LedgerEntryStatus.RELEASED,
         )
         await self.ledger_repo.create(release_entry)
 
         await self.audit_service.log_event(
+            user_id=policy.user_id,
             aggregate_type=AggregateType.LEDGER,
             aggregate_id=str(release_entry.id),
             event_type="BUDGET_RELEASED",
@@ -282,33 +287,55 @@ class LedgerService:
         correlation_id: str | None = None,
     ) -> BudgetLedgerEntry:
         """
-        Convert active reservation into captured spend upon confirmed payment.
+        Turn a reservation into spending once the payment is confirmed. Safe to call twice.
+        If the hold is already gone, the money has still left, so it is recorded and flagged.
         """
-        active_res = await self.ledger_repo.get_active_reservation(proposal_id)
-        if not active_res:
+        found = await self._lock_reservation(proposal_id)
+        if not found:
             raise InvalidLedgerStateError(
-                f"No active budget reservation found for proposal {proposal_id} to capture."
+                f"No budget reservation was ever made for proposal {proposal_id}."
             )
+        reservation, policy = found
+        captured = await self.ledger_repo.get_latest(proposal_id, LedgerKind.CAPTURE)
+        if captured:
+            return captured
 
-        # Lock policy row
-        await self.policy_repo.lock_for_update(active_res.policy_id)
-
-        # Mark reserve as CAPTURED
-        active_res.status = LedgerEntryStatus.CAPTURED
+        is_late = reservation.status != LedgerEntryStatus.ACTIVE
+        if is_late:
+            problem = await self._over_limit(policy, amount_paise, reservation.category)
+            await self.audit_service.log_event(
+                user_id=policy.user_id,
+                aggregate_type=AggregateType.LEDGER,
+                aggregate_id=str(reservation.id),
+                event_type="LATE_PAYMENT",
+                actor_type=actor_type,
+                actor_id=actor_id,
+                correlation_id=correlation_id,
+                payload={
+                    "proposal_id": str(proposal_id),
+                    "amount_paise": amount_paise,
+                    "hold_ended_as": reservation.status,
+                    "over_budget": str(problem) if problem else None,
+                },
+            )
+        else:
+            reservation.status = LedgerEntryStatus.CAPTURED
 
         # Record CAPTURE entry
         capture_entry = BudgetLedgerEntry(
-            policy_id=active_res.policy_id,
+            policy_id=reservation.policy_id,
             proposal_id=proposal_id,
-            category=active_res.category,
+            category=reservation.category,
             kind=LedgerKind.CAPTURE,
             amount_paise=amount_paise,
-            effective_date=date.today(),
+            # The day it passed the daily limit, so paying later does not move or double it.
+            effective_date=clock.today() if is_late else reservation.effective_date,
             status=LedgerEntryStatus.CAPTURED,
         )
         await self.ledger_repo.create(capture_entry)
 
         await self.audit_service.log_event(
+            user_id=policy.user_id,
             aggregate_type=AggregateType.LEDGER,
             aggregate_id=str(capture_entry.id),
             event_type="BUDGET_CAPTURED",
@@ -317,8 +344,8 @@ class LedgerService:
             correlation_id=correlation_id,
             payload={
                 "proposal_id": str(proposal_id),
-                "policy_id": str(active_res.policy_id),
-                "category": active_res.category,
+                "policy_id": str(reservation.policy_id),
+                "category": reservation.category,
                 "amount_paise": amount_paise,
                 "kind": LedgerKind.CAPTURE,
                 "status": LedgerEntryStatus.CAPTURED,

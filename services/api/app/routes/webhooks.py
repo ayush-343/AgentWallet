@@ -22,6 +22,7 @@ async def razorpay_webhook(
     request: Request,
     db: AsyncSession = Depends(get_db),
     x_razorpay_signature: str | None = Header(default=None, alias="X-Razorpay-Signature"),
+    x_razorpay_event_id: str | None = Header(default=None, alias="X-Razorpay-Event-Id"),
     x_request_id: str | None = Header(default=None, alias="X-Request-ID"),
 ) -> WebhookResponse:
     """Process inbound cryptographically verified webhooks from Razorpay."""
@@ -34,6 +35,7 @@ async def razorpay_webhook(
         result = await payment_service.process_webhook(
             raw_body=raw_body,
             signature=x_razorpay_signature,
+            event_id=x_razorpay_event_id,
             correlation_id=correlation_id,
         )
         await db.commit()

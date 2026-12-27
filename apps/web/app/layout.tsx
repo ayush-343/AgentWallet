@@ -27,7 +27,7 @@ const materialSymbols = localFont({
 export const metadata: Metadata = {
   title: "AgentWallet — Autonomous AI Agent Financial Control Plane",
   description:
-    "Deterministic policy engine, category envelopes, scoped agent keys, human approval gates, and live Razorpay Test Mode payments.",
+    "Deterministic policy engine, category envelopes, scoped agent keys, human approval, and a tamper-evident audit log.",
 };
 
 export default function RootLayout({

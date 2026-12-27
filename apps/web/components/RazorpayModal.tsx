@@ -12,19 +12,32 @@ declare global {
 
 interface RazorpayModalProps {
   checkoutData: CheckoutResponse | null;
-  onSuccess: () => void;
+  /** The payment ended, well or badly. */
+  onFinished: () => void;
   onClose: () => void;
 }
 
 export function RazorpayModal({
   checkoutData,
-  onSuccess,
+  onFinished,
   onClose,
 }: RazorpayModalProps) {
   const [isVerifying, setIsVerifying] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   if (!checkoutData) return null;
+
+  const handleSimulate = async (outcome: "success" | "failure") => {
+    setIsVerifying(true);
+    setErrorMsg(null);
+    try {
+      await api.simulatePayment(checkoutData.proposal_id, outcome);
+      onFinished();
+    } catch (err: any) {
+      setIsVerifying(false);
+      setErrorMsg(err.message || "The simulated payment could not be recorded.");
+    }
+  };
 
   const handleLaunchRazorpay = () => {
     setErrorMsg(null);
@@ -34,7 +47,7 @@ export function RazorpayModal({
           key: checkoutData.key_id,
           amount: checkoutData.amount_paise,
           currency: checkoutData.currency,
-          name: "AgentWallet Demo Store",
+          name: "AgentWallet",
           description: checkoutData.item_name,
           order_id: checkoutData.order_id,
           notes: checkoutData.notes,
@@ -51,11 +64,10 @@ export function RazorpayModal({
                 response.razorpay_order_id,
                 response.razorpay_signature
               );
-              setIsVerifying(false);
-              onSuccess();
+              onFinished();
             } catch (err: any) {
               setIsVerifying(false);
-              setErrorMsg(err.message || "Payment verification failed.");
+              setErrorMsg(err.message || "The payment could not be confirmed.");
             }
           },
           theme: {
@@ -79,7 +91,7 @@ export function RazorpayModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-200">
+    <div className="fixed inset-0 !m-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-200">
       <div className="w-full max-w-md p-6 rounded-2xl bg-[#0A0F1D] border border-cyan-500/30 shadow-2xl space-y-4">
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-slate-800">
@@ -89,16 +101,15 @@ export function RazorpayModal({
             </div>
             <div>
               <h3 className="text-base font-bold text-slate-100">
-                Razorpay Test Mode Checkout
+                {checkoutData.simulated ? "Simulated payment" : "Razorpay test payment"}
               </h3>
-              <span className="text-[10px] font-mono text-amber-400">
-                Live Test Mode Gateway
-              </span>
+              <span className="text-xs text-amber-300">No real money moves</span>
             </div>
           </div>
 
           <button
             onClick={onClose}
+            aria-label="Close"
             className="p-1 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition-colors"
           >
             <span className="material-symbols-outlined">close</span>
@@ -137,7 +148,9 @@ export function RazorpayModal({
         </div>
 
         <p className="text-xs text-slate-400 leading-relaxed">
-          Click below to open the hosted Razorpay checkout popup. You can use standard test UPI or cards to complete the settlement.
+          {checkoutData.simulated
+            ? "The server has no Razorpay keys, so nothing is sent to Razorpay. A simulated payment takes the same path through the budget and the audit log as a real one."
+            : "Razorpay's checkout opens in test mode. Use one of its test cards or UPI ids."}
         </p>
 
         {errorMsg && (
@@ -150,24 +163,32 @@ export function RazorpayModal({
         )}
 
         <div className="pt-2 flex flex-col gap-2">
-          <button
-            onClick={handleLaunchRazorpay}
-            disabled={isVerifying}
-            className="w-full py-3 px-4 rounded-xl text-xs font-mono font-bold text-black bg-gradient-to-r from-emerald-400 to-cyan-400 hover:from-emerald-300 hover:to-cyan-300 shadow-glow-emerald disabled:opacity-50 transition-all flex items-center justify-center gap-2"
-          >
-            <span
-              className={`material-symbols-outlined text-base ${
-                isVerifying ? "animate-spin" : ""
-              }`}
+          {checkoutData.simulated ? (
+            <>
+              <button
+                onClick={() => handleSimulate("success")}
+                disabled={isVerifying}
+                className="w-full py-3 px-4 rounded-xl text-sm font-bold text-black bg-emerald-400 hover:bg-emerald-300 disabled:opacity-50 transition-colors"
+              >
+                {isVerifying ? "Recording..." : "Simulate a successful payment"}
+              </button>
+              <button
+                onClick={() => handleSimulate("failure")}
+                disabled={isVerifying}
+                className="w-full py-2.5 px-4 rounded-xl text-sm font-semibold text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 disabled:opacity-50 transition-colors"
+              >
+                Simulate a failed payment
+              </button>
+            </>
+          ) : (
+            <button
+              onClick={handleLaunchRazorpay}
+              disabled={isVerifying}
+              className="w-full py-3 px-4 rounded-xl text-sm font-bold text-black bg-emerald-400 hover:bg-emerald-300 disabled:opacity-50 transition-colors"
             >
-              {isVerifying ? "sync" : "launch"}
-            </span>
-            <span>
-              {isVerifying
-                ? "Verifying Signature & Settling Budget..."
-                : "Open Razorpay Test Mode Popup"}
-            </span>
-          </button>
+              {isVerifying ? "Checking the signature..." : "Open Razorpay checkout"}
+            </button>
+          )}
         </div>
       </div>
     </div>

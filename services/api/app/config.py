@@ -13,6 +13,15 @@ from typing import Literal
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# Published in the README, so the demo login screen can show it.
+DEMO_PASSWORD = "agentwallet-demo"
+
+
+def is_placeholder(secret: str) -> bool:
+    """True for the values in this file and .env.example, which anyone can read."""
+    return secret.lower().startswith(("replace", "your_"))
+
+
 # The repo-root .env is shared with Docker; one in the working directory overrides it.
 ENV_FILES = (Path(__file__).resolve().parents[3] / ".env", Path(".env"))
 
@@ -27,9 +36,19 @@ class Settings(BaseSettings):
     # Application settings
     APP_NAME: str = "AgentWallet API"
     APP_ENV: Literal["development", "test", "staging", "production"] = "development"
-    APP_SECRET_KEY: str = "replace-with-a-long-local-secret"
+    # Signs dashboard sessions.
+    APP_SECRET_KEY: str = "replace_with_a_long_random_secret"
+    # Signs audit records. Changing it makes every existing record fail verification.
+    AUDIT_SECRET_KEY: str = "replace_with_a_different_long_random_secret"
+    # The dashboard has one owner, who signs in with this password.
+    OWNER_PASSWORD: str = DEMO_PASSWORD
+    # Loads the demo wallet and allows "Reset demo", which deletes everything.
+    DEMO_MODE: bool = True
     CORS_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000"
     NEXT_PUBLIC_API_BASE_URL: str = "http://localhost:8000/api/v1"
+
+    # Daily limits and envelope periods follow the calendar here, whatever the server's clock says.
+    BUDGET_TIMEZONE: str = "Asia/Kolkata"
 
     # Database (SQLite needs no setup; Docker Compose switches this to PostgreSQL)
     DATABASE_URL: str = "sqlite+aiosqlite:///agentwallet.db"
@@ -57,6 +76,16 @@ class Settings(BaseSettings):
         if "secret" in lowered or "private" in lowered:
             raise ValueError(f"Client-facing variable contains forbidden keyword: {v}")
         return v
+
+    @model_validator(mode="after")
+    def validate_no_published_secrets_in_production(self) -> Settings:
+        if self.APP_ENV == "production":
+            for name in ("APP_SECRET_KEY", "AUDIT_SECRET_KEY"):
+                if is_placeholder(getattr(self, name)):
+                    raise ValueError(f"Set {name} to a private random value in production.")
+            if self.OWNER_PASSWORD == DEMO_PASSWORD and not self.DEMO_MODE:
+                raise ValueError("Set OWNER_PASSWORD to a private password in production.")
+        return self
 
     @model_validator(mode="after")
     def validate_safety_rules(self) -> Settings:

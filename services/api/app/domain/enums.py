@@ -80,7 +80,7 @@ class PaymentAttemptStatus(StrEnum):
 class WebhookEventStatus(StrEnum):
     RECEIVED = "RECEIVED"
     PROCESSED = "PROCESSED"
-    DUPLICATE = "DUPLICATE"
+    IGNORED = "IGNORED"
     FAILED = "FAILED"
 
 

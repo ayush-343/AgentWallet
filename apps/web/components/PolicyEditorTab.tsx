@@ -482,7 +482,7 @@ export function PolicyEditorTab({
           <span className="material-symbols-outlined text-cyan-400 text-lg">
             history_toggle_off
           </span>
-          Policy Version History & Immutable Snapshots ({allPolicies.length})
+          Policy Version History ({allPolicies.length})
         </h4>
 
         <div className="mt-4 divide-y divide-slate-800/60">

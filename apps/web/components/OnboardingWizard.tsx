@@ -6,7 +6,9 @@ import { AgentApiKey, CategoryEnvelope, Policy, UserProfile } from "../types";
 
 interface OnboardingWizardProps {
   onComplete: (user: UserProfile, policy: Policy) => void;
-  defaultRazorpayKey?: string;
+  onCancel: () => void;
+  currentName: string;
+  paymentsSimulated: boolean;
 }
 
 interface EnvelopeDraft {
@@ -20,20 +22,19 @@ interface EnvelopeDraft {
 
 export function OnboardingWizard({
   onComplete,
-  defaultRazorpayKey = "",
+  onCancel,
+  currentName,
+  paymentsSimulated,
 }: OnboardingWizardProps) {
   const [step, setStep] = useState<number>(1);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Step 1: User Profile & Razorpay Credentials
-  const [displayName, setDisplayName] = useState("Corporate FinOps Lead");
-  const [email, setEmail] = useState("admin@agentwallet.dev");
-  const [organization, setOrganization] = useState("Acme Cloud Corp");
-  const [razorpayKeyId, setRazorpayKeyId] = useState(defaultRazorpayKey);
+  // Step 1: The owner's name
+  const [displayName, setDisplayName] = useState(currentName);
 
   // Step 2: Policy & Master Budget
-  const [policyName, setPolicyName] = useState("Enterprise Autonomous FinOps Policy v2.1");
+  const [policyName, setPolicyName] = useState("Agent spending policy");
   const [totalLimitInr, setTotalLimitInr] = useState(20000);
   const [dailyLimitInr, setDailyLimitInr] = useState(10000);
   const [perTxLimitInr, setPerTxLimitInr] = useState(5000);
@@ -118,13 +119,8 @@ export function OnboardingWizard({
     setIsSubmitting(true);
     setErrorMsg(null);
     try {
-      // 1. Initialize user session
-      const userRes = await api.initSession({
-        display_name: displayName,
-        email: email,
-        organization: organization,
-      });
-      localStorage.setItem("agentwallet_user_session", JSON.stringify(userRes));
+      // 1. Save the owner's name
+      const userRes = await api.updateMyProfile(displayName.trim());
       setCreatedUser(userRes);
 
       // 2. Create master financial policy with category envelopes
@@ -200,13 +196,10 @@ export function OnboardingWizard({
             </div>
             <div>
               <h1 className="text-lg font-bold text-slate-100 flex items-center gap-2">
-                AgentWallet Financial Control Plane
-                <span className="px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-300 border border-cyan-500/30 text-[10px] font-mono">
-                  Setup Wizard
-                </span>
+                Set up your wallet
               </h1>
               <p className="text-xs text-slate-400">
-                Create a fresh financial wallet, divide category budgets, and connect your AI Agent to Razorpay
+                Set your limits, divide the budget and give your first agent a key
               </p>
             </div>
           </div>
@@ -240,83 +233,39 @@ export function OnboardingWizard({
 
         {/* Wizard Body */}
         <div className="p-8 flex-1 overflow-y-auto space-y-6">
-          {/* STEP 1: Sign In & Razorpay Credentials */}
+          {/* STEP 1: Who owns the wallet */}
           {step === 1 && (
             <div className="space-y-6 animate-fadeIn">
               <div>
                 <h2 className="text-base font-semibold text-slate-100 flex items-center gap-2">
                   <span className="material-symbols-outlined text-cyan-400">badge</span>
-                  Step 1: Sign In & Razorpay Gateway Setup
+                  Step 1: Your name
                 </h2>
                 <p className="text-xs text-slate-400 mt-1">
-                  Enter your corporate administrator details and verify your Razorpay Test Mode keys.
+                  It appears in the dashboard. A new policy replaces the active one. Money already
+                  spent or set aside still counts against the new limits.
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1">
-                    Your Full Name / Role
-                  </label>
-                  <input
-                    type="text"
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 focus:border-cyan-400 focus:outline-none text-xs text-slate-100"
-                    placeholder="e.g. Corporate FinOps Lead"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1">
-                    Work Email Address
-                  </label>
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 focus:border-cyan-400 focus:outline-none text-xs text-slate-100"
-                    placeholder="e.g. admin@agentwallet.dev"
-                  />
-                </div>
+              <div className="max-w-sm">
+                <label htmlFor="owner-name" className="block text-xs font-medium text-slate-300 mb-1">
+                  Name
+                </label>
+                <input
+                  id="owner-name"
+                  type="text"
+                  value={displayName}
+                  maxLength={100}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 focus:border-cyan-400 focus:outline-none text-xs text-slate-100"
+                />
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1">
-                    Organization / Workspace
-                  </label>
-                  <input
-                    type="text"
-                    value={organization}
-                    onChange={(e) => setOrganization(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 focus:border-cyan-400 focus:outline-none text-xs text-slate-100"
-                    placeholder="e.g. Acme Cloud Corp"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1 flex items-center justify-between">
-                    <span>Razorpay Key ID (Test Mode)</span>
-                    <span className="text-[10px] text-amber-400 font-mono">LIVE CONNECTED</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={razorpayKeyId}
-                    onChange={(e) => setRazorpayKeyId(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-amber-500/30 focus:border-amber-400 focus:outline-none text-xs font-mono text-amber-300"
-                    placeholder="rzp_test_..."
-                  />
-                </div>
-              </div>
-
-              <div className="p-4 rounded-xl bg-slate-950/80 border border-slate-800/80 text-xs text-slate-400 flex items-start gap-3">
-                <span className="material-symbols-outlined text-cyan-400 text-lg mt-0.5">verified_user</span>
-                <div>
-                  <div className="font-semibold text-slate-200">Zero-Config Razorpay Test Environment Ready</div>
-                  <p className="text-[11px] mt-0.5">
-                    Your credentials are automatically hooked to Razorpay Test Mode with full order generation and signature verification.
-                  </p>
-                </div>
-              </div>
+              <p className="p-4 rounded-xl bg-slate-950/80 border border-slate-800/80 text-xs text-slate-300">
+                {paymentsSimulated
+                  ? "The server has no Razorpay keys, so payments will be simulated. To use Razorpay's test mode, set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET on the server."
+                  : "Payments will go through Razorpay's test mode, using the keys set on the server."}
+              </p>
             </div>
           )}
 
@@ -591,10 +540,11 @@ export function OnboardingWizard({
                   <span className="material-symbols-outlined text-3xl">done_all</span>
                 </div>
                 <h2 className="text-lg font-bold text-slate-100">
-                  Wallet & Policy Activated Successfully!
+                  Your policy is active
                 </h2>
                 <p className="text-xs text-slate-400 max-w-md mx-auto">
-                  Your financial control plane is running with a fresh <strong>₹{totalLimitInr.toLocaleString()}</strong> budget and <strong>₹0.00</strong> spent.
+                  Agents can now spend up to <strong>₹{totalLimitInr.toLocaleString("en-IN")}</strong>,
+                  minus anything already spent or set aside.
                 </p>
               </div>
 
@@ -603,31 +553,28 @@ export function OnboardingWizard({
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-semibold text-emerald-400 flex items-center gap-1.5">
                       <span className="material-symbols-outlined text-sm">key</span>
-                      Your Live Agent API Key
+                      Your agent&apos;s key
                     </span>
-                    <span className="text-[10px] font-mono text-slate-500">Keep this safe</span>
+                    <span className="text-xs text-slate-400">Copy it now. It is not shown again.</span>
                   </div>
                   <div className="p-2.5 rounded-lg bg-slate-900 font-mono text-xs text-cyan-300 select-all break-all">
-                    {createdAgentKey.raw_key || `agw_live_${createdAgentKey.key_prefix}`}
+                    {createdAgentKey.raw_key}
                   </div>
                 </div>
               )}
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <div className="p-3 rounded-xl bg-slate-950 border border-slate-800">
-                  <div className="text-[11px] text-slate-400">Total Liquid Budget</div>
+                  <div className="text-[11px] text-slate-400">Total budget</div>
                   <div className="text-base font-bold text-cyan-400 mt-0.5">₹{totalLimitInr.toLocaleString()}</div>
-                  <div className="text-[10px] text-emerald-400">100% Liquid & Available</div>
                 </div>
                 <div className="p-3 rounded-xl bg-slate-950 border border-slate-800">
-                  <div className="text-[11px] text-slate-400">Active Envelopes</div>
+                  <div className="text-[11px] text-slate-400">Envelopes</div>
                   <div className="text-base font-bold text-purple-400 mt-0.5">{envelopes.length} Categories</div>
-                  <div className="text-[10px] text-slate-400">Automated Caps Active</div>
                 </div>
                 <div className="p-3 rounded-xl bg-slate-950 border border-slate-800">
-                  <div className="text-[11px] text-slate-400">Razorpay Gateway</div>
-                  <div className="text-base font-bold text-amber-400 mt-0.5">Test Mode Active</div>
-                  <div className="text-[10px] text-slate-400">Verified HMAC SHA-256</div>
+                  <div className="text-[11px] text-slate-400">Payments</div>
+                  <div className="text-base font-bold text-amber-400 mt-0.5">{paymentsSimulated ? "Simulated" : "Razorpay test"}</div>
                 </div>
               </div>
             </div>
@@ -644,6 +591,13 @@ export function OnboardingWizard({
             >
               Back
             </button>
+          ) : step === 1 ? (
+            <button
+              onClick={onCancel}
+              className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-slate-200 transition-colors"
+            >
+              Cancel
+            </button>
           ) : (
             <div />
           )}
@@ -651,7 +605,8 @@ export function OnboardingWizard({
           {step < 4 && (
             <button
               onClick={() => setStep(step + 1)}
-              className="px-5 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 transition-all shadow-[0_0_15px_#06b6d4]"
+              disabled={displayName.trim().length < 2}
+              className="px-5 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 transition-all disabled:opacity-50"
             >
               Continue
               <span className="material-symbols-outlined text-sm">arrow_forward</span>
@@ -674,7 +629,7 @@ export function OnboardingWizard({
               onClick={() => onComplete(createdUser, createdPolicy)}
               className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-[0_0_20px_#10b981]"
             >
-              Open Financial Dashboard
+              Open the dashboard
               <span className="material-symbols-outlined text-sm">dashboard</span>
             </button>
           )}

@@ -18,6 +18,7 @@ from app.domain.enums import (
     ProposalState,
     ReasonCode,
 )
+from app.schemas.payment import PaymentSummary
 
 
 class AgentRunRequest(BaseModel):
@@ -67,6 +68,7 @@ class PolicyEvaluationSummary(BaseModel):
     decision: PolicyDecision
     reason_codes: list[ReasonCode]
     explanations: list[str] = Field(default_factory=list)
+    rule_trace: list[dict[str, Any]] = Field(default_factory=list)
     risk_score: int
     trust_score: int
     created_at: datetime
@@ -96,6 +98,7 @@ class ProposalDetailResponse(BaseModel):
     updated_at: datetime
     evaluation: PolicyEvaluationSummary | None = None
     approval: ApprovalSummary | None = None
+    payment: PaymentSummary | None = None
 
 
 class ApprovalActionRequest(BaseModel):
@@ -116,6 +119,8 @@ class AuditEventResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
+    sequence: int | None
+    hash: str | None
     aggregate_type: AggregateType
     aggregate_id: str
     event_type: str

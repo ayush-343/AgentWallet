@@ -6,22 +6,20 @@ import { AgentProcurementTab } from "../components/AgentProcurementTab";
 import { AuditTrailTab } from "../components/AuditTrailTab";
 import { Header } from "../components/Header";
 import { IntegrationGuideModal } from "../components/IntegrationGuideModal";
+import { LoginScreen } from "../components/LoginScreen";
 import { OnboardingWizard } from "../components/OnboardingWizard";
 import { OverviewTab } from "../components/OverviewTab";
 import { PolicyEditorTab } from "../components/PolicyEditorTab";
 import { NavTab, Sidebar } from "../components/Sidebar";
 import { api, ApiError } from "../lib/api";
-import { AgentApiKey, BudgetState, Policy, ProposalDetail, UserProfile } from "../types";
-
-const PROFILE_STORAGE_KEY = "agentwallet_user_session";
-
-function readStoredProfile(): UserProfile | null {
-  try {
-    return JSON.parse(localStorage.getItem(PROFILE_STORAGE_KEY) ?? "null");
-  } catch {
-    return null;
-  }
-}
+import {
+  AgentApiKey,
+  BudgetState,
+  Policy,
+  ProposalDetail,
+  SessionInfo,
+  UserProfile,
+} from "../types";
 
 /** A missing policy is a normal first-run state. Every other failure must be shown. */
 function nullIfNotFound(err: unknown): null {
@@ -35,7 +33,7 @@ async function fetchDashboard() {
     api.listPolicies(),
     api.listAgentKeys(),
     api.listProposals(),
-    readStoredProfile() ?? api.getMyProfile(),
+    api.getMyProfile(),
   ]);
   const budget = policy ? await api.getPolicyBudget(policy.id) : null;
   return { policy, policies, keys, proposals, profile, budget };
@@ -51,6 +49,10 @@ export default function HomePage() {
   const [proposals, setProposals] = useState<ProposalDetail[]>([]);
   const [selectedProposalForInspection, setSelectedProposalForInspection] =
     useState<ProposalDetail | null>(null);
+
+  // Who is signed in. Null until the API has answered.
+  const [session, setSession] = useState<SessionInfo | null>(null);
+  const isSignedIn = session?.signed_in ?? false;
 
   // User Profile & Onboarding State
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
@@ -73,7 +75,13 @@ export default function HomePage() {
           setBudget(data.budget);
           setErrorMsg(null);
         })
-        .catch((err: Error) => setErrorMsg(err.message || "Could not load AgentWallet data."))
+        .catch((err: Error) => {
+          if (err instanceof ApiError && err.status === 401) {
+            setSession((current) => current && { ...current, signed_in: false });
+          } else {
+            setErrorMsg(err.message || "Could not load AgentWallet data.");
+          }
+        })
         .finally(() => setIsLoading(false)),
     []
   );
@@ -83,10 +91,31 @@ export default function HomePage() {
     return loadData();
   }, [loadData]);
 
+  const loadSession = useCallback(
+    () =>
+      api
+        .getSession()
+        .then((info) => {
+          setSession(info);
+          setErrorMsg(null);
+        })
+        .catch((err: Error) => setErrorMsg(err.message)),
+    []
+  );
+
+  const handleSignOut = async () => {
+    try {
+      await api.logout();
+      await loadSession();
+    } catch (err: any) {
+      setErrorMsg(err.message || "Could not sign out.");
+    }
+  };
+
   const handleResetDemo = useCallback(async () => {
     if (
       !confirm(
-        "Restore initial financial policy, category envelopes, and baseline transaction history?"
+        "Delete every purchase, policy, key and audit record, and load the demo data again?"
       )
     ) {
       return;
@@ -135,18 +164,53 @@ export default function HomePage() {
   };
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    loadSession();
+  }, [loadSession]);
+
+  useEffect(() => {
+    if (isSignedIn) loadData();
+  }, [isSignedIn, loadData]);
 
   const pendingApprovalsCount = proposals.filter(
     (p) => p.state === "PENDING_APPROVAL"
   ).length;
 
+  if (!session) {
+    return (
+      <main className="min-h-screen flex items-center justify-center p-4 text-sm text-slate-300">
+        {errorMsg ? (
+          <div role="alert" className="max-w-md space-y-4 text-center">
+            <p>{errorMsg}</p>
+            <button
+              onClick={loadSession}
+              className="px-4 py-2 rounded-xl font-semibold text-slate-950 bg-cyan-400 hover:bg-cyan-300 transition-colors"
+            >
+              Try again
+            </button>
+          </div>
+        ) : (
+          <p role="status">Opening AgentWallet...</p>
+        )}
+      </main>
+    );
+  }
+
+  if (!session.signed_in) {
+    return (
+      <LoginScreen
+        session={session}
+        onSignedIn={() => setSession({ ...session, signed_in: true })}
+      />
+    );
+  }
+
   if (showOnboarding) {
     return (
       <OnboardingWizard
         onComplete={handleOnboardingComplete}
-        defaultRazorpayKey={process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID}
+        onCancel={() => setShowOnboarding(false)}
+        currentName={userProfile?.display_name ?? ""}
+        paymentsSimulated={session.payments_simulated}
       />
     );
   }
@@ -164,7 +228,8 @@ export default function HomePage() {
         setIsCollapsed={setIsSidebarCollapsed}
         activePolicy={activePolicy}
         pendingApprovalsCount={pendingApprovalsCount}
-        onResetDemo={handleResetDemo}
+        onResetDemo={session.demo_mode ? handleResetDemo : undefined}
+        paymentsSimulated={session.payments_simulated}
         onOpenGuide={() => setShowGuideModal(true)}
         isResetting={isResetting}
       />
@@ -184,6 +249,8 @@ export default function HomePage() {
           onRefresh={refresh}
           onOpenGuide={() => setShowGuideModal(true)}
           onStartNewSetup={() => setShowOnboarding(true)}
+          onSignOut={handleSignOut}
+          paymentsSimulated={session.payments_simulated}
           isLoading={isLoading}
         />
 
@@ -245,7 +312,7 @@ export default function HomePage() {
           )}
 
           {activeTab === "audit" && (
-            <AuditTrailTab proposals={proposals} onRefresh={refresh} />
+            <AuditTrailTab proposals={proposals} />
           )}
         </main>
       </div>
@@ -254,7 +321,6 @@ export default function HomePage() {
       <IntegrationGuideModal
         isOpen={showGuideModal}
         onClose={() => setShowGuideModal(false)}
-        agentKeyPrefix={agentKeys[0]?.key_prefix || "agw_live_k8s_autoscaler..."}
       />
     </div>
   );

@@ -3,18 +3,35 @@ import type {
   AgentRunResponse,
   ApprovalDecision,
   AuditEvent,
+  AuditVerification,
   BudgetState,
   CheckoutResponse,
   PaymentVerifyResponse,
   Policy,
   ProposalDetail,
   ProposalState,
+  SessionInfo,
   UserProfile,
 } from "../types";
 
-const BASE_URL = (
-  process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api/v1"
-).replace(/\/+$/, "");
+const LOCAL_HOSTS = ["localhost", "127.0.0.1"];
+
+/**
+ * localhost and 127.0.0.1 are the same computer but different sites to a browser, which would
+ * then withhold the sign-in cookie. So a local API is called by the name the page was opened with.
+ */
+export function apiBaseUrl(configured: string, pageHost: string | undefined): string {
+  const url = new URL(configured);
+  if (pageHost && LOCAL_HOSTS.includes(pageHost) && LOCAL_HOSTS.includes(url.hostname)) {
+    url.hostname = pageHost;
+  }
+  return url.href.replace(/\/+$/, "");
+}
+
+const BASE_URL = apiBaseUrl(
+  process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api/v1",
+  typeof window === "undefined" ? undefined : window.location.hostname
+);
 
 /** Any failed API call. `status` is 0 when the API could not be reached at all. */
 export class ApiError extends Error {
@@ -37,6 +54,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     response = await fetch(`${BASE_URL}${path}`, {
       method,
       cache: "no-store",
+      credentials: "include",
       headers: body === undefined ? undefined : { "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
@@ -128,10 +146,18 @@ export const api = {
       razorpay_order_id: orderId,
       razorpay_signature: signature,
     }),
+  simulatePayment: (proposalId: string, outcome: "success" | "failure") =>
+    post<ProposalDetail>(`/proposals/${proposalId}/simulate-payment`, { outcome }),
+
+  // Audit log
+  verifyAuditLog: () => get<AuditVerification>("/audit/verify"),
 
   // Session and demo
-  initSession: (input: { display_name: string; email: string; organization?: string }) =>
-    post<UserProfile>("/auth/session", input),
+  getSession: () => get<SessionInfo>("/auth/session"),
+  login: (password: string) => post<UserProfile>("/auth/login", { password }),
+  logout: () => post<void>("/auth/logout"),
   getMyProfile: () => get<UserProfile>("/users/me"),
+  updateMyProfile: (displayName: string) =>
+    request<UserProfile>("PATCH", "/users/me", { display_name: displayName }),
   resetDemo: () => post<{ status: string; message: string }>("/demo/reset"),
 };

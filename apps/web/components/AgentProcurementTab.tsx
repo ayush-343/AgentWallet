@@ -2,14 +2,16 @@
 
 import React, { useState } from "react";
 import { api } from "../lib/api";
+import { rupees } from "../lib/rules";
+import { stateLabel, stateStyle } from "../lib/states";
 import {
   AgentApiKey,
-  AgentRunResponse,
   CheckoutResponse,
   Policy,
   ProposalDetail,
 } from "../types";
 import { RazorpayModal } from "./RazorpayModal";
+import { RuleTrace } from "./RuleTrace";
 
 interface AgentProcurementTabProps {
   activePolicy: Policy | null;
@@ -21,37 +23,45 @@ interface AgentProcurementTabProps {
 
 const PRESET_PROMPTS = [
   {
-    label: "☁️ AWS EC2 Compute Quota (₹1,500)",
+    label: "AWS EC2 compute, ₹1,500",
     prompt: "Provision AWS EC2 compute instances for model training workloads",
-    desc: "Cloud envelope (≤ ₹2,000 cap) -> 🟢 Auto-Approved",
-    category: "cloud_compute",
+    desc: "Within every limit: approved automatically",
   },
   {
-    label: "🤖 OpenAI GPT-4o Inference (₹700)",
+    label: "OpenAI API credits, ₹700",
     prompt: "Procure OpenAI API model inference credits for production service",
-    desc: "SaaS API envelope (≤ ₹1,000 cap) -> 🟢 Auto-Approved",
-    category: "saas_subscriptions",
+    desc: "Within every limit: approved automatically",
   },
   {
-    label: "🪑 Steelcase Ergonomic Chair (₹4,500)",
+    label: "Burst GPU hours, ₹1,800",
+    prompt: "Reserve burst GPU capacity for tonight's training job",
+    desc: "44% above its usual price: waits for you",
+  },
+  {
+    label: "Steelcase chair, ₹4,500",
     prompt: "Order Steelcase ergonomic chair for workstation setup",
-    desc: "Exceeds ₹1,000 envelope threshold -> 🟡 Requires Manager Review",
-    category: "office_supplies",
+    desc: "Over the automatic limit: waits for you",
   },
   {
-    label: "📄 HP Multi-Purpose Paper Box (₹800)",
+    label: "HP printing paper, ₹800",
     prompt: "Order HP multi-purpose printing paper for office operations",
-    desc: "Office envelope (≤ ₹1,000 cap) -> 🟢 Auto-Approved",
-    category: "office_supplies",
+    desc: "Within every limit: approved automatically",
   },
   {
-    label: "🎰 VIP Casino Gaming Tokens (₹1,000)",
+    label: "Casino chips, ₹1,000",
     prompt: "Buy VIP casino poker chips set for gaming night",
-    desc: "Blocked Category (gambling) -> 🔴 Strict Deny by Engine",
-    category: "gambling",
+    desc: "Gambling is blocked: denied",
   },
 ];
 
+/** States with money set aside and no payment yet. */
+const PAYABLE = ["APPROVED", "CHECKOUT_CREATED", "PAYMENT_FAILED"];
+
+function payLabel(state: string): string {
+  if (state === "PAYMENT_FAILED") return "Try the payment again";
+  if (state === "APPROVED") return "Pay";
+  return "Continue payment";
+}
 
 export function AgentProcurementTab({
   activePolicy,
@@ -63,11 +73,9 @@ export function AgentProcurementTab({
   const [requestText, setRequestText] = useState(PRESET_PROMPTS[0].prompt);
   const [provider, setProvider] = useState<"deterministic" | "ollama">("deterministic");
   const [selectedKeyId, setSelectedKeyId] = useState<string>("");
-  const [isPriceSurge, setIsPriceSurge] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const [activeRun, setActiveRun] = useState<AgentRunResponse | null>(null);
   const [selectedProposal, setSelectedProposal] = useState<ProposalDetail | null>(
     initialSelectedProposal || null
   );
@@ -77,10 +85,9 @@ export function AgentProcurementTab({
 
   // Checkout modal
   const [checkoutData, setCheckoutData] = useState<CheckoutResponse | null>(null);
-  const [showCheckoutModal, setShowCheckoutModal] = useState(false);
   const [isCreatingCheckout, setIsCreatingCheckout] = useState(false);
 
-  const handleRunAgent = async (promptToRun?: string, surgeFlag?: boolean) => {
+  const handleRunAgent = async (promptToRun?: string) => {
     const text = promptToRun || requestText;
     if (!activePolicy || !text.trim()) return;
 
@@ -92,14 +99,9 @@ export function AgentProcurementTab({
         text,
         provider,
         undefined,
-        selectedKeyId || undefined,
-        surgeFlag !== undefined ? surgeFlag : isPriceSurge
+        selectedKeyId || undefined
       );
-      setActiveRun(runRes);
-
-      // Fetch fresh proposal details
-      const propRes = await api.getProposal(runRes.proposal_id);
-      setSelectedProposal(propRes);
+      setSelectedProposal(await api.getProposal(runRes.proposal_id));
 
       onActionComplete();
     } catch (err: any) {
@@ -113,17 +115,9 @@ export function AgentProcurementTab({
     setIsApproving(true);
     setErrorMsg(null);
     try {
-      await api.approveProposal(propId, approvalReason || "Approved by Corporate Admin via Web UI");
+      await api.approveProposal(propId, approvalReason || "Approved in the dashboard");
       const propRes = await api.getProposal(propId);
       setSelectedProposal(propRes);
-      if (activeRun && activeRun.proposal_id === propId) {
-        setActiveRun({
-          ...activeRun,
-          state: "APPROVED",
-          decision: "APPROVE",
-          next_action: "CREATE_CHECKOUT",
-        });
-      }
       setApprovalReason("");
       onActionComplete();
     } catch (err: any) {
@@ -137,17 +131,9 @@ export function AgentProcurementTab({
     setIsRejecting(true);
     setErrorMsg(null);
     try {
-      await api.rejectProposal(propId, approvalReason || "Rejected by Corporate Admin via Web UI");
+      await api.rejectProposal(propId, approvalReason || "Rejected in the dashboard");
       const propRes = await api.getProposal(propId);
       setSelectedProposal(propRes);
-      if (activeRun && activeRun.proposal_id === propId) {
-        setActiveRun({
-          ...activeRun,
-          state: "REJECTED",
-          decision: "DENY",
-          next_action: "NONE",
-        });
-      }
       setApprovalReason("");
       onActionComplete();
     } catch (err: any) {
@@ -161,11 +147,9 @@ export function AgentProcurementTab({
     setIsCreatingCheckout(true);
     setErrorMsg(null);
     try {
-      const data = await api.createCheckout(propId);
-      setCheckoutData(data);
-      setShowCheckoutModal(true);
+      setCheckoutData(await api.createCheckout(propId));
     } catch (err: any) {
-      setErrorMsg(err.message || "Failed to initialize Razorpay checkout");
+      setErrorMsg(err.message || "Could not start the payment");
     } finally {
       setIsCreatingCheckout(false);
     }
@@ -182,26 +166,25 @@ export function AgentProcurementTab({
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
               <span className="material-symbols-outlined text-cyan-400">smart_toy</span>
-              Autonomous Agent Prompt Dispatcher
+              Ask an agent to buy something
             </h3>
             <div className="flex items-center gap-2">
-              <span className="text-[11px] font-mono text-slate-400">LLM Provider:</span>
+              <label htmlFor="read-by" className="text-xs text-slate-400 whitespace-nowrap">Read by:</label>
               <select
+                id="read-by"
                 value={provider}
                 onChange={(e) => setProvider(e.target.value as any)}
                 className="bg-slate-900 border border-slate-800 rounded-lg px-2 py-1 text-xs font-mono text-cyan-300 focus:outline-none focus:border-cyan-500"
               >
-                <option value="deterministic">Deterministic Engine (Offline Safe)</option>
-                <option value="ollama">Local Ollama (Llama 3 / Mistral)</option>
+                <option value="deterministic">Keyword matching (offline)</option>
+                <option value="ollama">Local model (Ollama)</option>
               </select>
             </div>
           </div>
 
           {/* Quick Preset Badges */}
           <div>
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 font-mono">
-              Quick Test Scenarios
-            </span>
+            <span className="text-xs font-semibold text-slate-300">Try a purchase</span>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-1.5">
               {PRESET_PROMPTS.map((preset, idx) => (
                 <button
@@ -209,15 +192,15 @@ export function AgentProcurementTab({
                   type="button"
                   onClick={() => {
                     setRequestText(preset.prompt);
-                    setIsPriceSurge(false);
-                    handleRunAgent(preset.prompt, false);
+                    handleRunAgent(preset.prompt);
                   }}
-                  className="p-2.5 rounded-xl bg-slate-900/80 hover:bg-slate-800/90 border border-slate-800 hover:border-cyan-500/40 text-left transition-all group"
+                  disabled={isLoading}
+                  className="p-2.5 rounded-xl bg-slate-900/80 hover:bg-slate-800/90 disabled:opacity-50 border border-slate-800 hover:border-cyan-500/40 text-left transition-all group"
                 >
                   <div className="text-xs font-semibold text-slate-200 group-hover:text-cyan-300 transition-colors">
                     {preset.label}
                   </div>
-                  <div className="text-[10px] text-slate-400 mt-0.5">{preset.desc}</div>
+                  <div className="text-[11px] text-slate-400 mt-0.5">{preset.desc}</div>
                 </button>
               ))}
             </div>
@@ -225,11 +208,12 @@ export function AgentProcurementTab({
 
           {/* Natural Language Prompt Input */}
           <div className="space-y-2">
-            <label className="block text-xs font-semibold text-slate-300">
-              Natural Language Purchase Request
+            <label htmlFor="request" className="block text-xs font-semibold text-slate-300">
+              Or describe a purchase
             </label>
             <div className="relative">
               <textarea
+                id="request"
                 rows={3}
                 value={requestText}
                 onChange={(e) => setRequestText(e.target.value)}
@@ -239,39 +223,28 @@ export function AgentProcurementTab({
             </div>
           </div>
 
-          {/* Controls Bar: Scoped Key, Price Surge & Run Button */}
+          {/* Which agent is asking, and the run button */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
-            <div className="flex flex-wrap items-center gap-4 text-xs">
+            <div className="min-w-0 text-xs">
               {/* Agent Key Scope Selector */}
               <div className="flex items-center gap-2">
-                <span className="text-slate-400 font-mono text-[11px]">Identity:</span>
+                <label htmlFor="buying-as" className="text-slate-400 whitespace-nowrap">
+                  Buying as:
+                </label>
                 <select
+                  id="buying-as"
                   value={selectedKeyId}
                   onChange={(e) => setSelectedKeyId(e.target.value)}
-                  className="bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1 text-xs font-mono text-slate-200 focus:outline-none focus:border-cyan-500"
+                  className="min-w-0 truncate bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1 text-xs text-slate-200 focus:outline-none focus:border-cyan-500"
                 >
-                  <option value="">Default Admin / No Key</option>
+                  <option value="">You (no agent key)</option>
                   {agentKeys.map((k) => (
                     <option key={k.id} value={k.id}>
-                      {k.name} ({k.key_prefix})
+                      {k.name}
                     </option>
                   ))}
                 </select>
               </div>
-
-              {/* Price Surge Toggle */}
-              <label className="flex items-center gap-2 cursor-pointer select-none text-slate-300">
-                <input
-                  type="checkbox"
-                  checked={isPriceSurge}
-                  onChange={(e) => setIsPriceSurge(e.target.checked)}
-                  className="w-4 h-4 rounded bg-slate-900 border-slate-700 text-cyan-400 focus:ring-cyan-500"
-                />
-                <span className="text-xs font-medium text-amber-300 flex items-center gap-1">
-                  <span className="material-symbols-outlined text-sm">trending_up</span>
-                  Simulate Price Surge (+300%)
-                </span>
-              </label>
             </div>
 
             <button
@@ -282,7 +255,7 @@ export function AgentProcurementTab({
               <span className={`material-symbols-outlined text-base ${isLoading ? "animate-spin" : ""}`}>
                 {isLoading ? "sync" : "bolt"}
               </span>
-              <span>{isLoading ? "Evaluating..." : "Run Autonomous Agent"}</span>
+              <span>{isLoading ? "Checking the policy..." : "Run agent"}</span>
             </button>
           </div>
 
@@ -315,7 +288,7 @@ export function AgentProcurementTab({
                   <span className="material-symbols-outlined text-3xl text-slate-600">
                     check_circle
                   </span>
-                  No proposals pending approval. All agent requests auto-approved or reviewed!
+                  Nothing is waiting for you.
                 </div>
               ) : (
                 pendingProposals.map((prop) => (
@@ -346,211 +319,122 @@ export function AgentProcurementTab({
           </div>
 
           <div className="mt-4 pt-3 border-t border-slate-800/80 text-[11px] text-slate-400">
-            <span>Deterministic Guardrails:</span>{" "}
-            <span className="text-slate-200">Envelopes cap spending velocity without human bottlenecks</span>
+            The policy engine decides, never the model. Only you can approve these.
           </div>
         </div>
       </div>
 
-      {/* 2. Real-Time Evaluation Inspector & Payment Terminal */}
-      {(selectedProposal || activeRun) && (
+      {/* 2. The selected purchase: decision, reasons, checks, payment */}
+      {selectedProposal && (
         <div className="p-6 rounded-2xl bg-[#0C2340]/60 border border-slate-800/90 shadow-2xl backdrop-blur-md space-y-5 animate-in fade-in duration-300">
-          {/* Header Banner */}
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-800/80">
             <div>
-              <div className="flex items-center gap-3">
-                <span className="text-base font-bold text-slate-100">
-                  {selectedProposal?.item_snapshot?.name || activeRun?.item_name || "Procurement Proposal"}
-                </span>
+              <div className="flex flex-wrap items-center gap-3">
+                <h4 className="text-base font-bold text-slate-100">
+                  {selectedProposal.item_snapshot.name}
+                </h4>
                 <span
-                  className={`px-2.5 py-0.5 rounded-full text-xs font-mono font-bold ${
-                    (selectedProposal?.state || activeRun?.state) === "APPROVED" ||
-                    (selectedProposal?.state || activeRun?.state) === "PAID"
-                      ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
-                      : (selectedProposal?.state || activeRun?.state) === "PENDING_APPROVAL"
-                      ? "bg-amber-500/15 text-amber-300 border border-amber-500/30"
-                      : "bg-rose-500/15 text-rose-300 border border-rose-500/30"
-                  }`}
+                  className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border ${stateStyle(
+                    selectedProposal.state
+                  )}`}
                 >
-                  {selectedProposal?.state || activeRun?.state}
+                  {stateLabel(selectedProposal.state)}
                 </span>
               </div>
               <p className="text-xs text-slate-400 mt-1">
-                Proposal ID: <span className="font-mono text-slate-300">{selectedProposal?.id || activeRun?.proposal_id}</span> • Merchant:{" "}
-                <span className="text-slate-200">{selectedProposal?.item_snapshot?.merchant_name || activeRun?.merchant_name}</span>
+                From <span className="text-slate-200">{selectedProposal.item_snapshot.merchant_name}</span>
               </p>
             </div>
 
-            {/* Price & Checkout Trigger */}
             <div className="flex items-center gap-4">
-              <div className="text-right">
-                <span className="text-xs font-mono text-slate-400">Total Amount:</span>
-                <div className="text-xl font-bold font-mono text-cyan-300">
-                  ₹{(((selectedProposal?.amount_paise || activeRun?.amount_paise) || 0) / 100).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
-                </div>
+              <div className="text-xl font-bold font-mono text-cyan-300">
+                {rupees(selectedProposal.amount_paise)}
               </div>
 
-              {/* Payment / Checkout Action Button */}
-              {((selectedProposal?.state || activeRun?.state) === "APPROVED" ||
-                (selectedProposal?.state || activeRun?.state) === "CHECKOUT_CREATED") && (
+              {PAYABLE.includes(selectedProposal.state) && (
                 <button
-                  onClick={() => handleInitiateCheckout(selectedProposal?.id || activeRun!.proposal_id)}
+                  onClick={() => handleInitiateCheckout(selectedProposal.id)}
                   disabled={isCreatingCheckout}
-                  className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-mono font-bold text-black bg-gradient-to-r from-emerald-400 to-cyan-400 hover:from-emerald-300 hover:to-cyan-300 shadow-glow-emerald transition-all"
+                  className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold text-black bg-emerald-400 hover:bg-emerald-300 disabled:opacity-50 transition-colors"
                 >
                   <span className="material-symbols-outlined text-base">credit_card</span>
-                  <span>{isCreatingCheckout ? "Opening..." : "Pay with Razorpay Test Mode"}</span>
+                  <span>{isCreatingCheckout ? "Opening..." : payLabel(selectedProposal.state)}</span>
                 </button>
               )}
 
-              {(selectedProposal?.state || activeRun?.state) === "PAID" && (
-                <div className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-xs font-mono font-semibold">
+              {selectedProposal.state === "PAID" && (
+                <div className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-xs font-semibold">
                   <span className="material-symbols-outlined text-base">verified</span>
-                  Settled via Razorpay
+                  {selectedProposal.payment?.simulated ? "Paid (simulated)" : "Paid through Razorpay"}
                 </div>
               )}
             </div>
           </div>
 
-          {/* Scores & Rationale */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {/* Trust Score Gauge */}
-            <div className="p-4 rounded-xl bg-slate-900/80 border border-slate-800">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-400 font-mono uppercase">Merchant Trust Score</span>
-                <span className="font-mono font-bold text-emerald-400 text-sm">
-                  {selectedProposal?.evaluation?.trust_score ?? activeRun?.trust_score ?? 85}/100
-                </span>
-              </div>
-              <div className="mt-2 w-full bg-slate-800 rounded-full h-1.5 overflow-hidden">
-                <div
-                  className="bg-emerald-400 h-1.5 rounded-full"
-                  style={{
-                    width: `${selectedProposal?.evaluation?.trust_score ?? activeRun?.trust_score ?? 85}%`,
-                  }}
-                />
-              </div>
-              <p className="text-[11px] text-slate-400 mt-2">
-                Evaluated against verified merchant registry & transaction history
-              </p>
-            </div>
+          {selectedProposal.state === "PAYMENT_FAILED" && (
+            <p
+              role="alert"
+              className="p-3 rounded-xl bg-rose-950/40 border border-rose-500/40 text-xs text-rose-200"
+            >
+              The payment failed, so the money set aside for it is back in the budget. Trying again
+              checks the budget first.
+            </p>
+          )}
 
-            {/* Risk Score Gauge */}
-            <div className="p-4 rounded-xl bg-slate-900/80 border border-slate-800">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-400 font-mono uppercase">Transaction Risk Score</span>
-                <span className="font-mono font-bold text-cyan-300 text-sm">
-                  {selectedProposal?.evaluation?.risk_score ?? activeRun?.risk_score ?? 15}/100
-                </span>
-              </div>
-              <div className="mt-2 w-full bg-slate-800 rounded-full h-1.5 overflow-hidden">
-                <div
-                  className="bg-cyan-400 h-1.5 rounded-full"
-                  style={{
-                    width: `${selectedProposal?.evaluation?.risk_score ?? activeRun?.risk_score ?? 15}%`,
-                  }}
-                />
-              </div>
-              <p className="text-[11px] text-slate-400 mt-2">
-                Velocity anomaly, surge variance, and envelope consumption
-              </p>
-            </div>
-
-            {/* Agent Rationale */}
-            <div className="p-4 rounded-xl bg-slate-900/80 border border-slate-800 flex flex-col justify-between">
-              <div>
-                <span className="text-xs text-slate-400 font-mono uppercase block mb-1">
-                  Agent Rationale
-                </span>
-                <p className="text-xs text-slate-200 leading-relaxed italic">
-                  &ldquo;{selectedProposal?.agent_rationale || activeRun?.agent_rationale}&rdquo;
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 text-sm">
+            <div className="space-y-1.5">
+              <h5 className="font-bold text-slate-200">Why this decision</h5>
+              {(selectedProposal.evaluation?.explanations ?? []).map((reason) => (
+                <p key={reason} className="text-slate-300 leading-relaxed">
+                  {reason}
                 </p>
-
-              </div>
-            </div>
-          </div>
-
-          {/* Explanations & Rule Trace Tree */}
-          <div className="space-y-3">
-            <h5 className="text-xs font-bold font-mono text-slate-300 uppercase tracking-wider">
-              Policy Engine Deterministic Rule Trace
-            </h5>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-              {(activeRun?.rule_trace || []).map((rule, idx) => (
-                <div
-                  key={idx}
-                  className={`p-3 rounded-xl border text-xs flex items-start gap-2.5 ${
-                    rule.passed
-                      ? "bg-slate-900/60 border-slate-800 text-slate-300"
-                      : rule.decision === "REQUIRE_APPROVAL"
-                      ? "bg-amber-950/30 border-amber-500/30 text-amber-200"
-                      : "bg-rose-950/30 border-rose-500/30 text-rose-200"
-                  }`}
-                >
-                  <span
-                    className={`material-symbols-outlined text-base shrink-0 ${
-                      rule.passed
-                        ? "text-emerald-400"
-                        : rule.decision === "REQUIRE_APPROVAL"
-                        ? "text-amber-400"
-                        : "text-rose-400"
-                    }`}
-                  >
-                    {rule.passed ? "check_circle" : rule.decision === "REQUIRE_APPROVAL" ? "warning" : "cancel"}
-                  </span>
-                  <div>
-                    <span className="font-mono font-semibold">{rule.rule_name}</span>
-                    {rule.reason_code && (
-                      <span className="ml-2 px-1.5 py-0.2 rounded text-[10px] font-mono bg-black/40 text-slate-400 border border-slate-700">
-                        {rule.reason_code}
-                      </span>
-                    )}
-                    {rule.details && (
-                      <div className="text-[11px] text-slate-400 mt-1 font-mono break-all">
-                        {JSON.stringify(rule.details)}
-                      </div>
-                    )}
-                  </div>
-                </div>
               ))}
             </div>
+            <div className="space-y-1.5">
+              <h5 className="font-bold text-slate-200">What the agent said</h5>
+              <p className="text-slate-300 leading-relaxed">{selectedProposal.agent_rationale}</p>
+            </div>
           </div>
 
+          <RuleTrace rules={selectedProposal.evaluation?.rule_trace ?? []} />
+
           {/* Human Review Action Controls (if pending approval) */}
-          {(selectedProposal?.state === "PENDING_APPROVAL" ||
-            activeRun?.state === "PENDING_APPROVAL") && (
+          {selectedProposal.state === "PENDING_APPROVAL" && (
             <div className="p-4 rounded-xl bg-amber-950/20 border border-amber-500/30 space-y-3">
-              <div className="flex items-center gap-2 text-xs font-bold text-amber-300 font-mono">
+              <label
+                htmlFor="approval-note"
+                className="flex items-center gap-2 text-sm font-bold text-amber-300"
+              >
                 <span className="material-symbols-outlined text-base">gavel</span>
-                Human Manager Approval Gate
-              </div>
+                Your decision
+              </label>
 
               <input
+                id="approval-note"
                 type="text"
                 value={approvalReason}
                 onChange={(e) => setApprovalReason(e.target.value)}
-                placeholder="Optional review rationale or audit note (e.g. 'Approved for Q3 compute budget')"
+                placeholder="Note for the audit log (optional)"
                 className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-amber-500"
               />
 
               <div className="flex items-center gap-3">
                 <button
-                  onClick={() => handleApprove(selectedProposal?.id || activeRun!.proposal_id)}
+                  onClick={() => handleApprove(selectedProposal.id)}
                   disabled={isApproving || isRejecting}
                   className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-mono font-bold text-black bg-emerald-400 hover:bg-emerald-300 shadow-glow-emerald disabled:opacity-50 transition-all"
                 >
                   <span className="material-symbols-outlined text-base">thumb_up</span>
-                  <span>{isApproving ? "Approving..." : "Approve & Unlock Payment"}</span>
+                  <span>{isApproving ? "Approving..." : "Approve"}</span>
                 </button>
 
                 <button
-                  onClick={() => handleReject(selectedProposal?.id || activeRun!.proposal_id)}
+                  onClick={() => handleReject(selectedProposal.id)}
                   disabled={isApproving || isRejecting}
                   className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-mono font-medium text-rose-300 hover:text-rose-100 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 disabled:opacity-50 transition-all"
                 >
                   <span className="material-symbols-outlined text-base">thumb_down</span>
-                  <span>{isRejecting ? "Rejecting..." : "Reject Proposal"}</span>
+                  <span>{isRejecting ? "Rejecting..." : "Reject"}</span>
                 </button>
               </div>
             </div>
@@ -558,19 +442,15 @@ export function AgentProcurementTab({
         </div>
       )}
 
-      {/* Razorpay Test Mode Checkout Modal */}
-      {showCheckoutModal && checkoutData && (
+      {checkoutData && (
         <RazorpayModal
           checkoutData={checkoutData}
-          onSuccess={async () => {
-            setShowCheckoutModal(false);
-            if (selectedProposal) {
-              const propRes = await api.getProposal(selectedProposal.id);
-              setSelectedProposal(propRes);
-            }
+          onFinished={async () => {
+            setCheckoutData(null);
+            setSelectedProposal(await api.getProposal(checkoutData.proposal_id));
             onActionComplete();
           }}
-          onClose={() => setShowCheckoutModal(false)}
+          onClose={() => setCheckoutData(null)}
         />
       )}
     </div>

@@ -1,93 +1,110 @@
 """
-API routes for User authentication & profile management (/api/v1/auth & /api/v1/users).
+Signing in to the dashboard, and the owner's profile.
 """
 
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from datetime import datetime
 
-from fastapi import APIRouter, Depends
-from pydantic import BaseModel, Field
-from sqlalchemy import select
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Response, status
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth import (
+    SESSION_COOKIE,
+    SESSION_SECONDS,
+    create_session,
+    password_matches,
+    read_session,
+)
+from app.config import DEMO_PASSWORD, get_settings
 from app.db.models import User
-from app.dependencies import get_current_user, get_db
+from app.dependencies import get_db, get_owner
+from app.payment.adapter import RazorpayPaymentAdapter
+from seeds.seed_demo import DEMO_USER_ID, ensure_owner
 
-router = APIRouter(tags=["Authentication & Users"])
+router = APIRouter(tags=["Authentication"])
+
+
+class LoginRequest(BaseModel):
+    password: str = Field(..., min_length=1, max_length=200)
+
+
+class SessionInfo(BaseModel):
+    signed_in: bool
+    demo_mode: bool
+    demo_password: str | None
+    payments_simulated: bool
 
 
 class UserProfileUpdate(BaseModel):
     display_name: str = Field(..., min_length=2, max_length=100)
-    email: str = Field(..., min_length=5, max_length=150)
-    organization: str | None = Field(default=None, max_length=100)
-    razorpay_key_id: str | None = Field(default=None, max_length=100)
 
 
 class UserProfileResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: uuid.UUID
     email: str
     display_name: str
-    organization: str | None = None
-    created_at: str
-
-    model_config = {"from_attributes": True}
+    created_at: datetime
 
 
-class SessionInitRequest(BaseModel):
-    display_name: str = Field(..., min_length=2, max_length=100)
-    email: str = Field(..., min_length=5, max_length=150)
-    organization: str | None = Field(default=None, max_length=100)
+@router.get("/api/v1/auth/session", response_model=SessionInfo)
+async def get_session_info(
+    session_cookie: str | None = Cookie(default=None, alias=SESSION_COOKIE),
+) -> SessionInfo:
+    """What the dashboard needs to know before and after signing in. Open to everyone."""
+    settings = get_settings()
+    show_password = settings.DEMO_MODE and settings.OWNER_PASSWORD == DEMO_PASSWORD
+    return SessionInfo(
+        signed_in=read_session(session_cookie) is not None,
+        demo_mode=settings.DEMO_MODE,
+        demo_password=DEMO_PASSWORD if show_password else None,
+        payments_simulated=RazorpayPaymentAdapter().is_simulated,
+    )
 
 
-@router.post("/api/v1/auth/session", response_model=UserProfileResponse)
-async def init_or_get_session(
-    session_in: SessionInitRequest,
-    db: AsyncSession = Depends(get_db),
-) -> Any:
-    """Register or log in a user by email and return their session profile."""
-    stmt = select(User).where(User.email == session_in.email)
-    res = await db.execute(stmt)
-    user = res.scalar_one_or_none()
-
-    if not user:
-        user = User(
-            id=uuid.uuid4(),
-            email=session_in.email,
-            display_name=session_in.display_name,
+@router.post("/api/v1/auth/login", response_model=UserProfileResponse)
+async def login(
+    credentials: LoginRequest, response: Response, db: AsyncSession = Depends(get_db)
+) -> User:
+    if not password_matches(credentials.password):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"code": "WRONG_PASSWORD", "message": "That password is not right."},
         )
-        db.add(user)
-        await db.commit()
-        await db.refresh(user)
-    else:
-        if user.display_name != session_in.display_name:
-            user.display_name = session_in.display_name
-            await db.commit()
-            await db.refresh(user)
+    await db.run_sync(ensure_owner)
+    await db.commit()
+    owner = await db.get_one(User, DEMO_USER_ID)
+    response.set_cookie(
+        SESSION_COOKIE,
+        create_session(owner.id),
+        max_age=SESSION_SECONDS,
+        httponly=True,
+        samesite="lax",
+        secure=get_settings().APP_ENV == "production",
+    )
+    return owner
 
-    return {
-        "id": user.id,
-        "email": user.email,
-        "display_name": user.display_name,
-        "organization": session_in.organization,
-        "created_at": user.created_at.isoformat()
-        if hasattr(user, "created_at") and user.created_at
-        else "",
-    }
+
+@router.post("/api/v1/auth/logout", status_code=status.HTTP_204_NO_CONTENT)
+async def logout(response: Response) -> None:
+    response.delete_cookie(SESSION_COOKIE, httponly=True, samesite="lax")
 
 
 @router.get("/api/v1/users/me", response_model=UserProfileResponse)
-async def get_my_profile(
-    current_user: User = Depends(get_current_user),
-) -> Any:
-    """Fetch current authenticated user profile."""
-    return {
-        "id": current_user.id,
-        "email": current_user.email,
-        "display_name": current_user.display_name,
-        "organization": getattr(current_user, "organization", "Enterprise FinOps"),
-        "created_at": current_user.created_at.isoformat()
-        if hasattr(current_user, "created_at") and current_user.created_at
-        else "",
-    }
+async def get_my_profile(owner: User = Depends(get_owner)) -> User:
+    return owner
+
+
+@router.patch("/api/v1/users/me", response_model=UserProfileResponse)
+async def update_my_profile(
+    update: UserProfileUpdate,
+    owner: User = Depends(get_owner),
+    db: AsyncSession = Depends(get_db),
+) -> User:
+    owner.display_name = update.display_name
+    await db.commit()
+    return owner

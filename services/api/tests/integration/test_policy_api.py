@@ -5,6 +5,8 @@ Integration tests for Policy API endpoints (/api/v1/policies).
 import pytest
 from httpx import AsyncClient
 
+from tests.helpers import edit_policy
+
 
 @pytest.mark.asyncio
 async def test_policy_crud_and_versioning(client: AsyncClient) -> None:
@@ -97,3 +99,13 @@ async def test_policy_creation_validation_error(client: AsyncClient) -> None:
     assert res.status_code == 400
     data = res.json()
     assert data["error"]["code"] == "VALIDATION_ERROR"
+
+
+async def test_saving_a_policy_leaves_exactly_one_active(client: AsyncClient, seeded: None) -> None:
+    """Going back to an old version and then saving used to leave two active policies."""
+    first = (await client.get("/api/v1/policies/active")).json()
+    await edit_policy(client, name="Second")
+    await client.post(f"/api/v1/policies/{first['id']}/activate")
+    third = await edit_policy(client, name="Third")
+    policies = (await client.get("/api/v1/policies")).json()
+    assert [p["id"] for p in policies if p["status"] == "ACTIVE"] == [third["id"]]

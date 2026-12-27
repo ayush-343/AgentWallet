@@ -1,6 +1,6 @@
 """Policy Engine package."""
 
-from app.policy_engine.evaluator import compute_trust_and_risk, evaluate_policy
+from app.policy_engine.evaluator import evaluate_policy
 from app.policy_engine.models import (
     CategoryEnvelopeSnapshot,
     EvaluationResult,
@@ -12,7 +12,6 @@ from app.policy_engine.models import (
 
 __all__ = [
     "evaluate_policy",
-    "compute_trust_and_risk",
     "CategoryEnvelopeSnapshot",
     "PolicySnapshot",
     "NormalizedProposal",

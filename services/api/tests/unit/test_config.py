@@ -5,7 +5,7 @@ Unit tests for configuration safety and validation rules.
 import pytest
 from pydantic import ValidationError
 
-from app.config import SensitiveRedactor, Settings
+from app.config import DEMO_PASSWORD, SensitiveRedactor, Settings
 
 
 def test_valid_settings() -> None:
@@ -52,3 +52,34 @@ def test_redactor_masks_sensitive_values() -> None:
     redacted = redactor.redact(sample_log)
     assert "my_secret_token_123" not in redacted
     assert "[REDACTED]" in redacted
+
+
+SAFE_PRODUCTION = {
+    "APP_ENV": "production",
+    "RAZORPAY_KEY_ID": "rzp_test_a",
+    "NEXT_PUBLIC_RAZORPAY_KEY_ID": "rzp_test_a",
+    "APP_SECRET_KEY": "k3" * 20,
+    "AUDIT_SECRET_KEY": "q7" * 20,
+    "OWNER_PASSWORD": "a long private password",
+    "DEMO_MODE": False,
+}
+
+
+@pytest.mark.parametrize(
+    "unsafe",
+    [
+        {"APP_SECRET_KEY": "replace_with_a_long_random_secret"},
+        {"AUDIT_SECRET_KEY": "replace_with_a_different_long_random_secret"},
+        {"OWNER_PASSWORD": DEMO_PASSWORD},
+    ],
+)
+def test_production_refuses_published_secrets(unsafe: dict[str, str]) -> None:
+    """These values are in the public repo, so anyone could forge a session or a record."""
+    assert Settings(**SAFE_PRODUCTION).APP_ENV == "production"
+    with pytest.raises(ValidationError, match=next(iter(unsafe))):
+        Settings(**{**SAFE_PRODUCTION, **unsafe})
+
+
+def test_a_public_demo_may_use_the_published_password() -> None:
+    settings = Settings(**{**SAFE_PRODUCTION, "DEMO_MODE": True, "OWNER_PASSWORD": DEMO_PASSWORD})
+    assert settings.DEMO_MODE

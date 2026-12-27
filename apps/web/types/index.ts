@@ -22,7 +22,8 @@ export type AggregateType =
   | "APPROVAL"
   | "PAYMENT"
   | "LEDGER"
-  | "AGENT_RUN";
+  | "AGENT_RUN"
+  | "AGENT_KEY";
 
 export interface CategoryEnvelope {
   id?: string;
@@ -100,10 +101,8 @@ export interface CatalogItem {
   amount_paise: number;
   currency: string;
   trust_inputs: {
-    is_new_merchant?: boolean;
     is_verified_merchant?: boolean;
     is_high_risk_category?: boolean;
-    is_price_outlier?: boolean;
   };
 }
 
@@ -137,6 +136,7 @@ export interface PolicyEvaluationSummary {
   decision: PolicyDecision;
   reason_codes: string[];
   explanations: string[];
+  rule_trace: RuleTraceItem[];
   risk_score: number;
   trust_score: number;
   created_at: string;
@@ -146,6 +146,13 @@ export interface ApprovalSummary {
   decision: ApprovalDecision;
   reason: string | null;
   decided_at: string;
+}
+
+export interface PaymentSummary {
+  order_id: string | null;
+  payment_id: string | null;
+  status: string;
+  simulated: boolean;
 }
 
 export interface ProposalDetail {
@@ -164,6 +171,7 @@ export interface ProposalDetail {
   updated_at: string;
   evaluation?: PolicyEvaluationSummary | null;
   approval?: ApprovalSummary | null;
+  payment?: PaymentSummary | null;
 }
 
 export interface CheckoutResponse {
@@ -175,6 +183,7 @@ export interface CheckoutResponse {
   receipt: string;
   item_name: string;
   notes: Record<string, string>;
+  simulated: boolean;
 }
 
 export interface PaymentVerifyResponse {
@@ -187,8 +196,21 @@ export interface PaymentVerifyResponse {
   currency: string;
 }
 
+export interface AuditVerification {
+  valid: boolean;
+  count: number;
+  head_hash: string;
+  problem: {
+    kind: "ALTERED" | "MISSING" | "UNSIGNED";
+    sequence: number | null;
+    message: string;
+  } | null;
+}
+
 export interface AuditEvent {
   id: string;
+  sequence: number | null;
+  hash: string | null;
   aggregate_type: AggregateType;
   aggregate_id: string;
   event_type: string;
@@ -199,11 +221,17 @@ export interface AuditEvent {
   created_at: string;
 }
 
+export interface SessionInfo {
+  signed_in: boolean;
+  demo_mode: boolean;
+  demo_password: string | null;
+  payments_simulated: boolean;
+}
+
 export interface UserProfile {
   id: string;
   email: string;
   display_name: string;
-  organization?: string | null;
   created_at: string;
 }
 

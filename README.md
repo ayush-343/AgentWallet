@@ -53,11 +53,11 @@ Today, teams face an unacceptable choice:
 Instead of storing value or handing agents payment instruments:
 1. **Delegated Authority, Not Stored Value**: Agents possess narrowly scoped, purpose-bound spending authority.
 2. **Deterministic Code-Level Guardrails**: Financial rules are evaluated strictly in deterministic Python code (`evaluator.py`), **never left to probabilistic LLM judgment**.
-3. **Reserve-Then-Capture Ledger**: Money is held before checkout and captured after payment. PostgreSQL row locks make agents take turns, so parallel purchases cannot overspend ([tested with 12 at once](services/api/tests/integration/test_postgres_concurrency.py)):
+3. **Reserve-Then-Capture Ledger**: Money is held before checkout and captured after payment. A row lock on the wallet makes agents take turns, so parallel purchases cannot overspend ([tested with 12 at once](services/api/tests/integration/test_postgres_concurrency.py)):
    $$\text{Available Budget} = \text{Total Limit} - (\text{Captured Spend} + \text{Active Reservations})$$
 4. **Human-in-the-Loop Step-Up Queue**: Requests above the auto-approval threshold, from new merchants, or with a low trust score go to an approval dashboard.
 5. **Verified Razorpay Settlement**: Creates Razorpay Orders (`order_*`) on the backend and enforces HMAC-SHA256 signature verification upon checkout.
-6. **Audit Trail**: Records every request, policy decision, approval, budget change, and payment in order.
+6. **Tamper-Evident Audit Trail**: Every request, decision, approval, budget change, and payment is signed together with the record before it. **Verify log** finds any record that was edited or deleted.
 
 ---
 
@@ -101,15 +101,18 @@ Here is how AgentWallet directly hits every single judging criterion:
 
 ### 1. Deterministic Policy Engine
 - **Hierarchical Spending Envelopes**: Set department/project-level limits alongside granular category allocations (e.g., Office Supplies: ₹1,000 auto-approval, ₹5,000 per purchase, ₹10,000 total).
-- **Category Blocklists**: High-risk categories such as gambling are always denied.
-- **Trust & Risk Scores**: Each purchase gets a 0–100 score from trust signals stored with the catalog item: new or verified merchant, high-risk category, and unusual price.
+- **Allowed and Blocked**: Only approved merchants and categories pass. Blocked categories such as gambling are always denied.
+- **Every Rule, Every Time**: All rules are checked and saved with the purchase, so you see every reason, not just the first.
+- **Price Surge Check**: A price more than 20% above the item's 90-day median goes to a person. The wallet uses its own price history, so an agent cannot hide a surge.
+- **Trust Score**: Starts at 100. A first purchase from an approved merchant costs 10 points, a new merchant 25, an unverified one 25, a high-risk category 40, and a surging price 20. Below 75, a person decides. These weights are our own rules, not a trained model.
 
 ### 2. Budget Ledger
 - **Reserve, Then Capture**:
   1. *Reservation Phase*: Atomically reserves budget upon policy approval to prevent concurrent agent overspending.
   2. *Capture Phase*: Converts reservation to settled spend upon verified payment completion.
   3. *Release Phase*: Automatically releases reservations if the request is rejected or the hold expires after 15 minutes.
-- **Concurrency Protection**: The policy row is locked before the balance is read and until the purchase commits, so two agents can never spend the same money.
+- **Concurrency Protection**: The wallet is locked before the balance is read and until the purchase commits, so two agents can never spend the same money.
+- **New Policy, Same Money**: Spending belongs to the wallet. Saving a new policy does not reset what was already spent.
 
 ### 3. Human-in-the-Loop Governance
 - A purchase above the auto-approval threshold moves to `PENDING_APPROVAL`.
@@ -119,10 +122,13 @@ Here is how AgentWallet directly hits every single judging criterion:
 - Server-side Razorpay Order generation ensures agents cannot manipulate order amounts or currencies.
 - Razorpay Standard Checkout (`checkout.js`) handles the payment flow in Test Mode.
 - Backend validates payment authenticity using `hmac.new(secret, message, hashlib.sha256)`.
+- A failed payment returns the money to the budget, and the purchase can be paid again. Webhooks that arrive twice count once.
+- Without Razorpay keys, payments are simulated and labelled as simulated everywhere.
 
 ### 5. Scoped Agent API Keys
 - Issue keys (`agw_live_...`) for background agents. Only a SHA-256 hash is stored.
 - Limit each key to certain categories and a maximum amount per purchase.
+- A key can ask to buy and pay for its own approved purchases. It cannot approve, change limits, or see other agents' purchases.
 
 ---
 
@@ -149,10 +155,10 @@ sequenceDiagram
         API->>Ledger: Save as PENDING_APPROVAL (nothing reserved)
         API-->>Human: Escalate to Review Dashboard
         Human->>API: POST /api/v1/proposals/{id}/approve
-        API->>Ledger: Reserve Funds (policy row locked)
+        API->>Ledger: Reserve Funds (wallet locked)
     else Within Auto-Approval Bounds
         Policy-->>API: APPROVE
-        API->>Ledger: Reserve Funds (policy row locked)
+        API->>Ledger: Reserve Funds (wallet locked)
     end
 
     API->>Razorpay: POST /v1/orders (Server-side Order Creation)
@@ -172,7 +178,7 @@ sequenceDiagram
 
 ## 🧪 Interactive Demo Scenarios
 
-Open **Agent Procurement** and run these in order, without a reset in between ([tested](services/api/tests/integration/test_readme_demo.py)). The first three are one-click presets. For the last, type "Buy a 4K monitor".
+Open **Agent Procurement** and run these in order, without a reset in between ([tested](services/api/tests/integration/test_readme_demo.py)). All but the 4K display are one-click presets. For that one, type "Buy a 4K monitor".
 
 | # | Scenario | Amount | Decision | Money held | What happens |
 |---|:---|:---:|:---:|:---:|:---|
@@ -181,7 +187,19 @@ Open **Agent Procurement** and run these in order, without a reset in between ([
 | **3** | **🎰 Casino chips**<br>*(Blocked category)* | ₹1,000 | `DENY` | None | Gambling is blocked by the policy. |
 | **4** | **🖥️ 4K display**<br>*(Hardware)* | ₹28,000 | `DENY` | None | Over the ₹5,000 per-purchase limit. |
 
-> 💡 **Demo Reset:** Click **Restore Initial State** in the sidebar or call `POST /api/v1/demo/reset` to restore the starting ₹20,000 budget.
+**A price surge:** the **Burst GPU hours** preset costs ₹1,800, under the ₹2,000 automatic limit, but its usual price is ₹1,250. The wallet notices and asks you.
+
+**A failed payment:** choose **Simulate a failed payment**, watch the money return to the budget, then try again.
+
+**Tampering:** make a purchase, then edit its audit record directly in the database:
+
+```bash
+npm run demo:tamper
+```
+
+Open **Audit Trail** and press **Verify log**. It names the changed record.
+
+> 💡 **Demo Reset:** Click **Reset demo** in the sidebar to delete everything and restore the starting ₹20,000 budget.
 
 ---
 
@@ -218,7 +236,7 @@ npm run dev
 
 The first run installs everything, creates a SQLite database, and adds demo data. Ctrl-C stops both servers.
 
-- **Dashboard**: [http://localhost:3000](http://localhost:3000)
+- **Dashboard**: [http://localhost:3000](http://localhost:3000). The demo password, `agentwallet-demo`, is filled in for you.
 - **API docs**: [http://localhost:8000/docs](http://localhost:8000/docs)
 
 ### Run with Docker and PostgreSQL
@@ -230,7 +248,11 @@ npm run docker
 
 ### Pay through the real Razorpay test checkout
 
-Without Razorpay keys, orders are created locally and the checkout window cannot take a payment. To complete one, copy `.env.example` to `.env` and add your own **Test Mode** keys. No real money moves.
+Without Razorpay keys, payments are simulated. To use Razorpay's own checkout, copy `.env.example` to `.env` and add your own **Test Mode** keys. No real money moves.
+
+### Settings for a real deployment
+
+With `APP_ENV=production` the API refuses to start until `APP_SECRET_KEY` and `AUDIT_SECRET_KEY` are private. Also set `DEMO_MODE=false`, and it will ask for your own `OWNER_PASSWORD` too. [`.env.example`](.env.example) explains every setting.
 
 ### Run the checks
 
@@ -238,7 +260,7 @@ Without Razorpay keys, orders are created locally and the checkout window cannot
 npm run check
 ```
 
-This runs lint, type checks, all tests, and the production build. To include the PostgreSQL test, set `TEST_POSTGRES_URL` to a server where the user can create databases.
+This runs lint, type checks, all tests, and the production build. To include the PostgreSQL tests, set `TEST_POSTGRES_URL` to a server where the user can create databases.
 
 ---
 
@@ -246,14 +268,33 @@ This runs lint, type checks, all tests, and the production build. To include the
 
 The [`examples/`](examples/) directory has scripted agents that call the API with a scoped key. They follow fixed steps and do not use a language model:
 
-- [`examples/autonomous_agent.py`](examples/autonomous_agent.py): a cloud agent buying within, above, and outside its limits.
-- [`examples/gemini_autonomous_agent.py`](examples/gemini_autonomous_agent.py): the same flow written as LLM tool calls. It does not call Gemini yet.
+- [`examples/autonomous_agent.py`](examples/autonomous_agent.py): a cloud agent buying within its limits, at a surging price, and outside its limits.
+- [`examples/gemini_autonomous_agent.py`](examples/gemini_autonomous_agent.py): the same purchases as tools a language model could call, with Gemini-style declarations. It does not call Gemini yet.
 - [`examples/browser_procurement_agent.py`](examples/browser_procurement_agent.py): a simulated shopping agent.
 
 With the API running:
 
 ```bash
 cd services/api && uv run python ../../examples/autonomous_agent.py
+```
+
+### Connect an MCP Client
+
+Create a key under **Agent API Keys**, then add this to Claude Desktop, Cursor, or another MCP client:
+
+```json
+{
+  "mcpServers": {
+    "agentwallet": {
+      "command": "uv",
+      "args": ["run", "--directory", "/path/to/AgentWallet/services/api", "python", "-m", "app.mcp.server"],
+      "env": {
+        "AGENTWALLET_API_URL": "http://localhost:8000",
+        "AGENTWALLET_API_KEY": "YOUR_AGENT_KEY"
+      }
+    }
+  }
+}
 ```
 
 ### Quick Example: Agent Submitting a Procurement Proposal
@@ -286,10 +327,18 @@ if run["decision"] == "APPROVE":
 ## 🔒 Security & Governance Model
 
 - **Zero Credential Exposure**: AI agents never touch raw card data, UPI PINs, netbanking credentials, or private Razorpay API secrets.
+- **People and Agents Are Separate**: Every request needs an agent key or the owner's sign-in. Approving, editing limits, and creating keys need the owner.
 - **Fails Closed**: If a purchase request is malformed or something breaks while it is checked, nothing is approved and no money is held.
 - **HMAC-SHA256 Cryptographic Verification**: Payments cannot be marked successful without valid cryptographic signature verification against Razorpay webhook and checkout responses.
 - **Idempotency & Replay Defense**: Webhooks and payment verifications check database state transitions to eliminate double-processing or replay attacks.
-- **Concurrency Protection**: A row lock on the policy makes parallel purchases take turns.
+- **Concurrency Protection**: A row lock on the wallet makes parallel purchases take turns.
+- **Tamper-Evident Log**: Audit records form an HMAC-SHA256 chain. Someone with only database access cannot edit a record without breaking it.
+
+### Known Limits
+
+- One owner per installation. There are no teams or roles yet.
+- Someone with database access could cut off the newest audit records and restore the older end of the chain. To catch that, keep a copy of the latest signature somewhere else.
+- The catalog and its prices are sample data. The wallet does not read live merchant prices.
 
 ---
 

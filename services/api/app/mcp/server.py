@@ -13,9 +13,6 @@ from typing import Any
 
 import httpx
 
-AGENTWALLET_API_URL = os.getenv("AGENTWALLET_API_URL", "http://localhost:8000")
-AGENTWALLET_API_KEY = os.getenv("AGENTWALLET_API_KEY", "agw_live_devops_secret_key_1234567890")
-
 TOOLS = [
     {
         "name": "get_wallet_status",
@@ -33,10 +30,11 @@ TOOLS = [
         },
     },
     {
-        "name": "check_budget_guardrails",
+        "name": "check_budget",
         "description": (
-            "Simulate and dry-run policy evaluation to verify if a proposed purchase satisfies "
-            "category envelopes, limits, and trust guardrails before initiating."
+            "Check whether an amount fits the money left in the wallet: total, today, and the "
+            "category's envelope. Merchant, trust and approval rules are only checked by "
+            "request_purchase."
         ),
         "inputSchema": {
             "type": "object",
@@ -51,12 +49,8 @@ TOOLS = [
                         "Category code (e.g. cloud_compute, office_supplies, saas_subscriptions)"
                     ),
                 },
-                "item_name": {
-                    "type": "string",
-                    "description": "Description of item being purchased",
-                },
             },
-            "required": ["amount_paise", "category", "item_name"],
+            "required": ["amount_paise", "category"],
         },
     },
     {
@@ -93,15 +87,20 @@ TOOLS = [
 ]
 
 
-def _get_headers() -> dict[str, str]:
-    headers = {"Content-Type": "application/json"}
-    if AGENTWALLET_API_KEY:
-        headers["Authorization"] = f"Bearer {AGENTWALLET_API_KEY}"
-    return headers
+def _client() -> httpx.Client:
+    """Every request is made as the agent that owns AGENTWALLET_API_KEY."""
+    key = os.getenv("AGENTWALLET_API_KEY")
+    if not key:
+        raise RuntimeError("Set AGENTWALLET_API_KEY to an agent key from the Agent keys tab.")
+    return httpx.Client(
+        base_url=os.getenv("AGENTWALLET_API_URL", "http://localhost:8000"),
+        headers={"Authorization": f"Bearer {key}"},
+        timeout=15.0,
+    )
 
 
 def handle_get_wallet_status(arguments: dict[str, Any]) -> dict[str, Any]:
-    with httpx.Client(base_url=AGENTWALLET_API_URL, headers=_get_headers(), timeout=10.0) as client:
+    with _client() as client:
         pol_res = client.get("/api/v1/policies/active")
         if pol_res.status_code != 200:
             return {"error": "Failed to fetch active policy", "details": pol_res.text}
@@ -126,7 +125,7 @@ def handle_get_wallet_status(arguments: dict[str, Any]) -> dict[str, Any]:
                     "name": env.get("name"),
                     "allocated_inr": env.get("allocated_paise", 0) / 100,
                     "available_inr": env.get("available_paise", 0) / 100,
-                    "spent_inr": env.get("spent_paise", 0) / 100,
+                    "committed_inr": env["committed_paise"] / 100,
                     "per_tx_limit_inr": env.get("per_tx_limit_paise", 0) / 100,
                     "auto_approve_threshold_inr": env.get("auto_approve_threshold_paise", 0) / 100,
                 }
@@ -135,45 +134,33 @@ def handle_get_wallet_status(arguments: dict[str, Any]) -> dict[str, Any]:
         }
 
 
-def handle_check_budget_guardrails(arguments: dict[str, Any]) -> dict[str, Any]:
-    with httpx.Client(base_url=AGENTWALLET_API_URL, headers=_get_headers(), timeout=10.0) as client:
-        pol_res = client.get("/api/v1/policies/active")
-        if pol_res.status_code != 200:
-            return {"error": "Active policy not found"}
-        policy = pol_res.json()
-        policy_id = policy["id"]
+def handle_check_budget(arguments: dict[str, Any]) -> dict[str, Any]:
+    with _client() as client:
+        policy = client.get("/api/v1/policies/active")
+        if policy.status_code != 200:
+            return {"error": "Failed to fetch active policy", "details": policy.text}
+        response = client.get(f"/api/v1/policies/{policy.json()['id']}/budget")
+        if response.status_code != 200:
+            return {"error": "Failed to fetch budget state", "details": response.text}
+        budget = response.json()
 
-        budget_res = client.get(f"/api/v1/policies/{policy_id}/budget")
-        budget = budget_res.json() if budget_res.status_code == 200 else {}
-
-        amount_paise = arguments["amount_paise"]
-        category = arguments["category"].lower()
-
-        # Check envelope availability
-        envelope = next(
-            (e for e in budget.get("envelopes", []) if e.get("category_code") == category), None
-        )
-        if envelope:
-            available_env = envelope.get("available_paise", 0)
-            if amount_paise > available_env:
-                return {
-                    "decision": "DENY",
-                    "reason": (
-                        f"Amount ₹{amount_paise / 100:.2f} exceeds envelope remaining "
-                        f"available budget ₹{available_env / 100:.2f}"
-                    ),
-                    "envelope": envelope.get("name"),
-                }
-
-        return {
-            "decision": "APPROVE",
-            "details": f"Purchase of ₹{amount_paise / 100:.2f} is within budget guardrails.",
-            "policy_id": policy_id,
-        }
+    left = [
+        ("total", budget["available_budget_paise"]),
+        ("daily", budget["daily_remaining_paise"]),
+    ]
+    left += [
+        (f"{envelope['name']} envelope", envelope["available_paise"])
+        for envelope in budget["envelopes"]
+        if envelope["category_code"] == arguments["category"].lower().strip()
+    ]
+    for limit, available in left:
+        if arguments["amount_paise"] > available:
+            return {"fits_budget": False, "limit": limit, "available_inr": available / 100}
+    return {"fits_budget": True, "available_inr": min(paise for _, paise in left) / 100}
 
 
 def handle_request_purchase(arguments: dict[str, Any]) -> dict[str, Any]:
-    with httpx.Client(base_url=AGENTWALLET_API_URL, headers=_get_headers(), timeout=15.0) as client:
+    with _client() as client:
         pol_res = client.get("/api/v1/policies/active")
         if pol_res.status_code != 200:
             return {"error": "Active policy not found"}
@@ -211,10 +198,10 @@ def handle_request_purchase(arguments: dict[str, Any]) -> dict[str, Any]:
             if checkout_res.status_code == 200:
                 cdata = checkout_res.json()
                 result["checkout"] = {
-                    "razorpay_order_id": cdata["razorpay_order_id"],
+                    "order_id": cdata["order_id"],
                     "amount_inr": cdata["amount_paise"] / 100,
                     "currency": cdata["currency"],
-                    "status": cdata["status"],
+                    "simulated": cdata["simulated"],
                 }
 
         return result
@@ -239,8 +226,8 @@ def process_json_rpc(message: dict[str, Any]) -> dict[str, Any] | None:
         try:
             if tool_name == "get_wallet_status":
                 res_content = handle_get_wallet_status(arguments)
-            elif tool_name == "check_budget_guardrails":
-                res_content = handle_check_budget_guardrails(arguments)
+            elif tool_name == "check_budget":
+                res_content = handle_check_budget(arguments)
             elif tool_name == "request_purchase":
                 res_content = handle_request_purchase(arguments)
             else:

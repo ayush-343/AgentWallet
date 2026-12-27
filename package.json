@@ -11,7 +11,8 @@
     "type-check": "npm run type-check --prefix apps/web && cd services/api && uv run mypy app seeds",
     "test": "npm test --prefix apps/web && cd services/api && uv run pytest",
     "check": "npm run lint && npm run type-check && npm test && npm run build",
-    "seed": "cd services/api && uv run python -m seeds.seed_demo"
+    "seed": "cd services/api && uv run python -m seeds.seed_demo",
+    "demo:tamper": "cd services/api && uv run python -m seeds.tamper_demo"
   },
   "engines": {
     "node": ">=20.9"

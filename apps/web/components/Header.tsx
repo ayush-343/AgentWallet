@@ -12,6 +12,8 @@ interface HeaderProps {
   onRefresh: () => void;
   onOpenGuide: () => void;
   onStartNewSetup: () => void;
+  onSignOut: () => void;
+  paymentsSimulated: boolean;
   isLoading: boolean;
 }
 
@@ -23,34 +25,36 @@ export function Header({
   onRefresh,
   onOpenGuide,
   onStartNewSetup,
+  onSignOut,
+  paymentsSimulated,
   isLoading,
 }: HeaderProps) {
   const [showProfileMenu, setShowProfileMenu] = useState(false);
 
   const tabTitles: Record<NavTab, { title: string; subtitle: string; icon: string }> = {
     overview: {
-      title: "Overview & Category Budgets",
-      subtitle: "Live dual-ledger tracking, envelope allocations, and spending velocity",
+      title: "Overview",
+      subtitle: "What is spent, set aside and left, in total and per envelope",
       icon: "dashboard",
     },
     procurement: {
-      title: "Agent Procurement & Approval Engine",
-      subtitle: "Autonomous agent execution, deterministic rule traces, and human reviews",
+      title: "Agent Procurement",
+      subtitle: "Ask for a purchase, see why it was allowed or not, approve and pay",
       icon: "smart_toy",
     },
     agent_keys: {
-      title: "Agent API Keys & Scoped Credentials",
+      title: "Agent API Keys",
       subtitle: "Provision scoped tokens for LangChain, AutoGen, Cursor, and Claude Desktop MCP",
       icon: "key",
     },
     policy: {
-      title: "Policy Engine & Category Envelopes",
+      title: "Policy & Envelopes",
       subtitle: "Configure autonomous spending guardrails, recurring envelopes, and surge protection",
       icon: "policy",
     },
     audit: {
-      title: "Immutable Ledger & Audit Trail",
-      subtitle: "Cryptographically verifiable ledger events and Razorpay payment signatures",
+      title: "Audit Trail",
+      subtitle: "Every decision and payment, in a signed chain that shows any tampering",
       icon: "receipt_long",
     },
   };
@@ -60,8 +64,8 @@ export function Header({
   const totalInr = (budgetState?.total_limit_paise ?? activePolicy?.total_limit_paise ?? 0) / 100;
   const availableInr = (budgetState?.available_budget_paise ?? 0) / 100;
 
-  const displayName = userProfile?.display_name || "Corporate FinOps Lead";
-  const userEmail = userProfile?.email || "admin@agentwallet.dev";
+  const displayName = userProfile?.display_name ?? "";
+  const userEmail = userProfile?.email ?? "";
   const initials = displayName
     .split(" ")
     .map((n) => n[0])
@@ -70,53 +74,59 @@ export function Header({
     .toUpperCase();
 
   return (
-    <header className="sticky top-0 z-30 flex items-center justify-between h-16 px-6 bg-[#070B14]/85 backdrop-blur-xl border-b border-slate-800/80">
+    <header className="sticky top-0 z-30 flex items-center justify-between gap-4 h-16 px-6 bg-[#070B14]/85 backdrop-blur-xl border-b border-slate-800/80">
       {/* Left: Tab Title and Subtitle */}
-      <div className="flex items-center gap-3">
-        <div className="flex items-center justify-center w-9 h-9 rounded-xl bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
+      <div className="flex items-center gap-3 min-w-0">
+        <div className="shrink-0 flex items-center justify-center w-9 h-9 rounded-xl bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
           <span className="material-symbols-outlined text-xl">{currentTab.icon}</span>
         </div>
-        <div>
-          <h2 className="text-base font-bold text-slate-100 tracking-tight flex items-center gap-2">
+        <div className="min-w-0">
+          <h2 className="text-base font-bold text-slate-100 tracking-tight truncate">
             {currentTab.title}
           </h2>
-          <p className="text-[11px] text-slate-400 hidden sm:block">
+          <p className="text-[11px] text-slate-400 truncate hidden xl:block">
             {currentTab.subtitle}
           </p>
         </div>
       </div>
 
       {/* Right: Wallet Balance Pill, Guide, Refresh, User Profile */}
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-3 shrink-0 whitespace-nowrap">
         {/* Wallet Balance Pill */}
         <div className="flex items-center gap-3 px-3.5 py-1.5 rounded-xl bg-[#0C2340]/90 border border-cyan-500/20 shadow-glow text-xs">
           <div className="flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_6px_#4cd7f6] animate-pulse" />
-            <span className="text-slate-400 font-mono text-[11px]">LIQUID:</span>
+            <span className="text-slate-400 font-mono text-[11px]">Available</span>
             <span className="font-mono font-bold text-cyan-300">
               ₹{availableInr.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
             </span>
           </div>
-          <span className="text-slate-600">/</span>
-          <div className="text-slate-400 font-mono text-[11px]">
-            ₹{totalInr.toLocaleString("en-IN", { minimumFractionDigits: 2 })} TOTAL
+          <span className="hidden xl:inline text-slate-400 text-[11px]">of</span>
+          <div className="hidden xl:block text-slate-400 font-mono text-[11px]">
+            ₹{totalInr.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
           </div>
         </div>
 
         {/* Integration Guide Button */}
         <button
           onClick={onOpenGuide}
-          className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 text-xs font-semibold transition-all shadow-[0_0_10px_rgba(6,182,212,0.15)]"
+          className="hidden 2xl:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 text-xs font-semibold transition-all shadow-[0_0_10px_rgba(6,182,212,0.15)]"
           title="Open Agent & Razorpay Walkthrough Guide"
         >
           <span className="material-symbols-outlined text-sm">menu_book</span>
           <span>Quickstart Guide</span>
         </button>
 
-        {/* Razorpay Test Mode Badge */}
-        <div className="hidden lg:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-500/10 text-amber-300 border border-amber-500/30 text-[11px] font-mono font-semibold">
-          <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping" />
-          RAZORPAY TEST MODE
+        {/* No real money moves in either mode */}
+        <div
+          className="hidden lg:flex items-center px-2.5 py-1.5 rounded-lg bg-amber-500/10 text-amber-300 border border-amber-500/30 text-[11px] font-semibold"
+          title={
+            paymentsSimulated
+              ? "No Razorpay keys are set, so payments are simulated"
+              : "Payments go through Razorpay's test mode"
+          }
+        >
+          {paymentsSimulated ? "Payments simulated" : "Razorpay test mode"}
         </div>
 
         {/* Refresh Button */}
@@ -144,10 +154,10 @@ export function Header({
           >
             <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-cyan-500 to-purple-600 p-[1.5px]">
               <div className="w-full h-full rounded-full bg-slate-950 flex items-center justify-center text-xs font-bold text-slate-200">
-                {initials || "FC"}
+                {initials}
               </div>
             </div>
-            <div className="hidden lg:flex flex-col text-left">
+            <div className="hidden 2xl:flex flex-col text-left">
               <span className="text-xs font-semibold text-slate-200 leading-none">
                 {displayName}
               </span>
@@ -166,9 +176,6 @@ export function Header({
               <div className="px-3 py-2 border-b border-slate-800 text-xs">
                 <div className="font-semibold text-slate-100">{displayName}</div>
                 <div className="text-[10px] text-slate-400 truncate">{userEmail}</div>
-                {userProfile?.organization && (
-                  <div className="text-[10px] text-cyan-400 mt-0.5">{userProfile.organization}</div>
-                )}
               </div>
 
               <div className="py-1 space-y-0.5">
@@ -192,6 +199,14 @@ export function Header({
                 >
                   <span className="material-symbols-outlined text-sm">tune</span>
                   <span>New Wallet Setup</span>
+                </button>
+
+                <button
+                  onClick={onSignOut}
+                  className="w-full px-3 py-2 rounded-xl text-left text-xs text-slate-300 hover:bg-slate-800 flex items-center gap-2 transition-colors"
+                >
+                  <span className="material-symbols-outlined text-sm text-slate-400">logout</span>
+                  <span>Sign out</span>
                 </button>
               </div>
             </div>

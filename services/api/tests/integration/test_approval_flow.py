@@ -29,7 +29,7 @@ async def test_human_approval_and_rejection_flow(client: AsyncClient) -> None:
         "approval_threshold_paise": 200000,  # ₹2,000.00
         "allowed_categories": ["office_supplies"],
         "blocked_categories": ["gambling"],
-        "allowed_merchant_ids": ["demo-paper-co", "demo-furniture-mart"],
+        "allowed_merchant_ids": ["staples-corporate", "steelcase-workplace"],
         "new_merchant_requires_approval": True,
         "min_trust_score_auto_approve": 70,
     }

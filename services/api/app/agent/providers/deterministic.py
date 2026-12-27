@@ -21,7 +21,22 @@ class DeterministicLLMProvider(BaseLLMProvider):
             "review" in lower or "ask me" in lower or "confirm" in lower or "human" in lower
         )
 
-        # 1. Cloud & Compute (AWS EC2 / Kubernetes / GPU)
+        # 1. GPU time. Checked first, because these requests often say "compute" too.
+        if "gpu" in lower:
+            return ParsedIntent(
+                raw_query=request_text,
+                purpose="cloud compute",
+                category_hint="cloud_compute",
+                preferred_item_id="aws-gpu-burst",
+                max_budget_paise=200000,
+                agent_rationale=(
+                    "Identified short-term demand for GPU compute. "
+                    "Selected AWS EC2 GPU Burst Hours."
+                ),
+                user_requested_review=user_requested_review,
+            )
+
+        # 2. Cloud & Compute (AWS EC2 / Kubernetes)
         if (
             "aws" in lower
             or "ec2" in lower
@@ -44,7 +59,7 @@ class DeterministicLLMProvider(BaseLLMProvider):
                 user_requested_review=user_requested_review,
             )
 
-        # 2. Generative AI & SaaS APIs (OpenAI / GPT / Embeddings)
+        # 3. Generative AI & SaaS APIs (OpenAI / GPT / Embeddings)
         if (
             "openai" in lower
             or "gpt" in lower
@@ -66,7 +81,7 @@ class DeterministicLLMProvider(BaseLLMProvider):
                 user_requested_review=user_requested_review,
             )
 
-        # 3. Anthropic / Claude Quota (High tier API)
+        # 4. Anthropic / Claude Quota (High tier API)
         if "anthropic" in lower or "claude" in lower or "sonnet" in lower:
             return ParsedIntent(
                 raw_query=request_text,
@@ -81,7 +96,7 @@ class DeterministicLLMProvider(BaseLLMProvider):
                 user_requested_review=user_requested_review,
             )
 
-        # 4. Office Supplies: A4 Paper Reams
+        # 5. Office Supplies: A4 Paper Reams
         if "paper" in lower or "copier" in lower or "print" in lower or "stationery" in lower:
             return ParsedIntent(
                 raw_query=request_text,
@@ -96,7 +111,7 @@ class DeterministicLLMProvider(BaseLLMProvider):
                 user_requested_review=user_requested_review,
             )
 
-        # 5. Ergonomic Workstation Seating
+        # 6. Ergonomic Workstation Seating
         if "chair" in lower or "ergonomic" in lower or "furniture" in lower or "seating" in lower:
             return ParsedIntent(
                 raw_query=request_text,
@@ -111,7 +126,7 @@ class DeterministicLLMProvider(BaseLLMProvider):
                 user_requested_review=user_requested_review,
             )
 
-        # 6. Restricted Category: Casino Gaming / Bets
+        # 7. Restricted Category: Casino Gaming / Bets
         if (
             "gambling" in lower
             or "chips" in lower
@@ -129,7 +144,7 @@ class DeterministicLLMProvider(BaseLLMProvider):
                 user_requested_review=user_requested_review,
             )
 
-        # 7. High-End Hardware: 4K / 5K Developer Display
+        # 8. High-End Hardware: 4K / 5K Developer Display
         if (
             "monitor" in lower
             or "screen" in lower

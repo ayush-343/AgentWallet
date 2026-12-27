@@ -5,139 +5,98 @@ Repository for BudgetLedgerEntry calculations and mutations.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
+from collections import defaultdict
+from collections.abc import Iterable
 from datetime import date
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import BudgetLedgerEntry
+from app.db.models import BudgetLedgerEntry, CategoryEnvelope, Policy
+from app.domain import clock
 from app.domain.enums import LedgerEntryStatus, LedgerKind
+from app.policy_engine.models import LedgerSummarySnapshot
 from app.repositories.base import BaseRepository
 
-
-class LedgerSummary:
-    def __init__(
-        self,
-        total_reserved_paise: int,
-        total_captured_paise: int,
-        daily_spent_paise: int,
-        category_spent_paise: dict[str, int] | None = None,
-        category_reserved_paise: dict[str, int] | None = None,
-    ) -> None:
-        self.total_reserved_paise = total_reserved_paise
-        self.total_captured_paise = total_captured_paise
-        self.daily_spent_paise = daily_spent_paise
-        self.category_spent_paise = category_spent_paise or {}
-        self.category_reserved_paise = category_reserved_paise or {}
-
-    @property
-    def total_committed_paise(self) -> int:
-        return self.total_reserved_paise + self.total_captured_paise
-
-    def get_category_committed_paise(self, category: str) -> int:
-        return self.category_spent_paise.get(category, 0) + self.category_reserved_paise.get(
-            category, 0
-        )
+# Paying turns one reservation into two rows: the reservation, now CAPTURED, and the capture.
+# Only one of them may count.
+COUNTS_AS_SPENDING = or_(
+    and_(
+        BudgetLedgerEntry.kind == LedgerKind.RESERVE,
+        BudgetLedgerEntry.status == LedgerEntryStatus.ACTIVE,
+    ),
+    and_(
+        BudgetLedgerEntry.kind == LedgerKind.CAPTURE,
+        BudgetLedgerEntry.status == LedgerEntryStatus.CAPTURED,
+    ),
+)
 
 
 class LedgerRepository(BaseRepository[BudgetLedgerEntry]):
     def __init__(self, session: AsyncSession) -> None:
         super().__init__(BudgetLedgerEntry, session)
 
-    async def get_summary_for_policy(
-        self, policy_id: uuid.UUID, target_date: date | None = None
-    ) -> LedgerSummary:
-        if target_date is None:
-            target_date = date.today()
-
-        # Active reservations (RESERVE kind with ACTIVE status)
-        reserved_stmt = select(func.coalesce(func.sum(BudgetLedgerEntry.amount_paise), 0)).where(
-            BudgetLedgerEntry.policy_id == policy_id,
-            BudgetLedgerEntry.kind == LedgerKind.RESERVE,
-            BudgetLedgerEntry.status == LedgerEntryStatus.ACTIVE,
-        )
-        reserved_res = await self.session.execute(reserved_stmt)
-        total_reserved = int(reserved_res.scalar_one())
-
-        # Captured spend (CAPTURE kind with CAPTURED status)
-        captured_stmt = select(func.coalesce(func.sum(BudgetLedgerEntry.amount_paise), 0)).where(
-            BudgetLedgerEntry.policy_id == policy_id,
-            BudgetLedgerEntry.kind == LedgerKind.CAPTURE,
-            BudgetLedgerEntry.status == LedgerEntryStatus.CAPTURED,
-        )
-        captured_res = await self.session.execute(captured_stmt)
-        total_captured = int(captured_res.scalar_one())
-
-        # Daily spend (Captured today + Active reservations made today)
-        daily_stmt = select(func.coalesce(func.sum(BudgetLedgerEntry.amount_paise), 0)).where(
-            BudgetLedgerEntry.policy_id == policy_id,
-            BudgetLedgerEntry.effective_date == target_date,
-            BudgetLedgerEntry.status.in_([LedgerEntryStatus.ACTIVE, LedgerEntryStatus.CAPTURED]),
-        )
-        daily_res = await self.session.execute(daily_stmt)
-        daily_spent = int(daily_res.scalar_one())
-
-        # Category breakdown for active reservations
-        cat_res_stmt = (
+    async def get_summary(
+        self,
+        user_id: uuid.UUID,
+        envelopes: Iterable[CategoryEnvelope] = (),
+        day: date | None = None,
+    ) -> LedgerSummarySnapshot:
+        """
+        What this owner has spent, under every version of their policy.
+        Category amounts cover the current period of each envelope.
+        """
+        day = day or clock.today()
+        starts = {e.category_code: clock.period_start(e.recurring_period, day) for e in envelopes}
+        rows = await self.session.execute(
             select(
+                BudgetLedgerEntry.kind,
                 BudgetLedgerEntry.category,
-                func.coalesce(func.sum(BudgetLedgerEntry.amount_paise), 0),
+                BudgetLedgerEntry.effective_date,
+                func.sum(BudgetLedgerEntry.amount_paise),
             )
-            .where(
-                BudgetLedgerEntry.policy_id == policy_id,
-                BudgetLedgerEntry.kind == LedgerKind.RESERVE,
-                BudgetLedgerEntry.status == LedgerEntryStatus.ACTIVE,
-                BudgetLedgerEntry.category.is_not(None),
-            )
-            .group_by(BudgetLedgerEntry.category)
-        )
-        cat_res_rows = await self.session.execute(cat_res_stmt)
-        category_reserved_paise = {
-            row[0]: int(row[1]) for row in cat_res_rows.all() if row[0] is not None
-        }
-
-        # Category breakdown for captured spend
-        cat_cap_stmt = (
-            select(
+            .join(Policy, Policy.id == BudgetLedgerEntry.policy_id)
+            .where(Policy.user_id == user_id, COUNTS_AS_SPENDING)
+            .group_by(
+                BudgetLedgerEntry.kind,
                 BudgetLedgerEntry.category,
-                func.coalesce(func.sum(BudgetLedgerEntry.amount_paise), 0),
+                BudgetLedgerEntry.effective_date,
             )
-            .where(
-                BudgetLedgerEntry.policy_id == policy_id,
-                BudgetLedgerEntry.kind == LedgerKind.CAPTURE,
-                BudgetLedgerEntry.status == LedgerEntryStatus.CAPTURED,
-                BudgetLedgerEntry.category.is_not(None),
-            )
-            .group_by(BudgetLedgerEntry.category)
-        )
-        cat_cap_rows = await self.session.execute(cat_cap_stmt)
-        category_spent_paise = {
-            row[0]: int(row[1]) for row in cat_cap_rows.all() if row[0] is not None
-        }
-
-        return LedgerSummary(
-            total_reserved_paise=total_reserved,
-            total_captured_paise=total_captured,
-            daily_spent_paise=daily_spent,
-            category_spent_paise=category_spent_paise,
-            category_reserved_paise=category_reserved_paise,
         )
 
-    async def list_by_policy(self, policy_id: uuid.UUID) -> Sequence[BudgetLedgerEntry]:
-        stmt = (
+        totals: dict[str, int] = defaultdict(int)
+        by_category: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+        daily = 0
+        for kind, category, spent_on, total in rows:
+            amount = int(total)
+            totals[kind] += amount
+            if spent_on == day:
+                daily += amount
+            start = starts.get(category)
+            if category and (start is None or spent_on >= start):
+                by_category[kind][category] += amount
+
+        return LedgerSummarySnapshot(
+            total_reserved_paise=totals[LedgerKind.RESERVE],
+            total_captured_paise=totals[LedgerKind.CAPTURE],
+            daily_spent_paise=daily,
+            category_spent_paise=dict(by_category[LedgerKind.CAPTURE]),
+            category_reserved_paise=dict(by_category[LedgerKind.RESERVE]),
+        )
+
+    async def get_latest(
+        self, proposal_id: uuid.UUID, kind: LedgerKind
+    ) -> BudgetLedgerEntry | None:
+        """The newest entry of this kind, read fresh from the database."""
+        result = await self.session.execute(
             select(BudgetLedgerEntry)
-            .where(BudgetLedgerEntry.policy_id == policy_id)
+            .where(BudgetLedgerEntry.proposal_id == proposal_id, BudgetLedgerEntry.kind == kind)
             .order_by(BudgetLedgerEntry.created_at.desc())
+            .limit(1)
+            .execution_options(populate_existing=True)
         )
-        result = await self.session.execute(stmt)
-        return result.scalars().all()
+        return result.scalar_one_or_none()
 
     async def get_active_reservation(self, proposal_id: uuid.UUID) -> BudgetLedgerEntry | None:
-        stmt = select(BudgetLedgerEntry).where(
-            BudgetLedgerEntry.proposal_id == proposal_id,
-            BudgetLedgerEntry.kind == LedgerKind.RESERVE,
-            BudgetLedgerEntry.status == LedgerEntryStatus.ACTIVE,
-        )
-        result = await self.session.execute(stmt)
-        return result.scalar_one_or_none()
+        entry = await self.get_latest(proposal_id, LedgerKind.RESERVE)
+        return entry if entry and entry.status == LedgerEntryStatus.ACTIVE else None

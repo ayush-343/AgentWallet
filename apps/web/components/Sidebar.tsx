@@ -12,7 +12,8 @@ interface SidebarProps {
   setIsCollapsed: (collapsed: boolean) => void;
   activePolicy: Policy | null;
   pendingApprovalsCount: number;
-  onResetDemo: () => void;
+  onResetDemo?: () => void;
+  paymentsSimulated: boolean;
   onOpenGuide?: () => void;
   isResetting: boolean;
 }
@@ -25,6 +26,7 @@ export function Sidebar({
   activePolicy,
   pendingApprovalsCount,
   onResetDemo,
+  paymentsSimulated,
   onOpenGuide,
   isResetting,
 }: SidebarProps) {
@@ -39,7 +41,7 @@ export function Sidebar({
     },
     { id: "agent_keys", label: "Agent API Keys", icon: "key" },
     { id: "policy", label: "Policy & Envelopes", icon: "policy" },
-    { id: "audit", label: "Ledger & Audit Trail", icon: "receipt_long" },
+    { id: "audit", label: "Audit Trail", icon: "receipt_long" },
   ];
 
   return (
@@ -151,15 +153,17 @@ export function Sidebar({
                 POLICY ENGINE
               </span>
               <span className="text-[10px] font-mono text-slate-300 bg-slate-800 px-1.5 py-0.5 rounded">
-                v{activePolicy?.version ?? 1} ACTIVE
+                {activePolicy ? `v${activePolicy.version} ACTIVE` : "NONE"}
               </span>
             </div>
             <p className="text-xs font-medium text-slate-200 truncate">
-              {activePolicy?.name ?? "Enterprise Autonomous FinOps Policy"}
+              {activePolicy?.name ?? "No active policy"}
             </p>
             <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1 border-t border-slate-800/60">
-              <span>Razorpay Test Mode</span>
-              <span className="text-cyan-400 font-mono font-semibold">LIVE</span>
+              <span>Payments</span>
+              <span className="text-cyan-400 font-semibold">
+                {paymentsSimulated ? "Simulated" : "Razorpay test"}
+              </span>
             </div>
           </div>
         ) : (
@@ -184,27 +188,29 @@ export function Sidebar({
           </button>
         )}
 
-        {/* Restore Initial State Button */}
-        <button
-          onClick={onResetDemo}
-          disabled={isResetting}
-          className={`mt-1.5 w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs font-mono font-medium transition-all ${
-            isCollapsed ? "p-2" : ""
-          } bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 hover:border-rose-500/50 disabled:opacity-50`}
-          title="Restore initial policy, envelopes, and baseline transactions"
-        >
-
-          <span
-            className={`material-symbols-outlined text-base ${
-              isResetting ? "animate-spin" : ""
-            }`}
+        {/* Reset demo: only offered in demo mode */}
+        {onResetDemo && (
+          <button
+            onClick={onResetDemo}
+            disabled={isResetting}
+            className={`mt-1.5 w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs font-mono font-medium transition-all ${
+              isCollapsed ? "p-2" : ""
+            } bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 hover:border-rose-500/50 disabled:opacity-50`}
+            title="Delete everything and load the demo data again"
           >
-            restart_alt
-          </span>
-          {!isCollapsed && (
-            <span>{isResetting ? "Restoring..." : "Restore Initial State"}</span>
-          )}
-        </button>
+
+            <span
+              className={`material-symbols-outlined text-base ${
+                isResetting ? "animate-spin" : ""
+              }`}
+            >
+              restart_alt
+            </span>
+            {!isCollapsed && (
+              <span>{isResetting ? "Resetting..." : "Reset demo"}</span>
+            )}
+          </button>
+        )}
 
       </div>
     </aside>

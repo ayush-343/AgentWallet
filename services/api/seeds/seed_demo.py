@@ -7,29 +7,35 @@ from __future__ import annotations
 
 import logging
 import uuid
+from datetime import timedelta
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.db.migrate import run_migrations
 from app.db.models import (
     AgentApiKey,
     CatalogItem,
     CategoryEnvelope,
     Policy,
+    PricePoint,
     User,
 )
 from app.db.session import get_sync_db
+from app.domain import clock
 from app.domain.enums import PolicyStatus
 from app.repositories.agent_key_repo import hash_api_key
+from app.repositories.price_repo import HISTORY_DAYS
 
 logger = logging.getLogger("seed_demo")
 
 DEMO_USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
 DEMO_POLICY_ID = uuid.UUID("00000000-0000-0000-0000-000000000002")
 
-DEMO_CATALOG_ITEMS = [
+DEMO_CATALOG_ITEMS: list[dict[str, Any]] = [
     {
         "id": "aws-compute-credit",
         "merchant_id": "aws-cloud-india",
@@ -39,10 +45,21 @@ DEMO_CATALOG_ITEMS = [
         "amount_paise": 150000,  # ₹1,500.00
         "currency": "INR",
         "trust_inputs": {
-            "is_new_merchant": False,
             "is_verified_merchant": True,
             "is_high_risk_category": False,
-            "is_price_outlier": False,
+        },
+    },
+    {
+        "id": "aws-gpu-burst",
+        "merchant_id": "aws-cloud-india",
+        "merchant_name": "Amazon Web Services India Private Limited",
+        "name": "AWS EC2 GPU Burst Hours (g5.xlarge)",
+        "category": "cloud_compute",
+        "amount_paise": 180000,  # ₹1,800.00, but usually ₹1,250.00: see DEMO_USUAL_PRICES
+        "currency": "INR",
+        "trust_inputs": {
+            "is_verified_merchant": True,
+            "is_high_risk_category": False,
         },
     },
     {
@@ -54,10 +71,8 @@ DEMO_CATALOG_ITEMS = [
         "amount_paise": 70000,  # ₹700.00
         "currency": "INR",
         "trust_inputs": {
-            "is_new_merchant": False,
             "is_verified_merchant": True,
             "is_high_risk_category": False,
-            "is_price_outlier": False,
         },
     },
     {
@@ -69,10 +84,8 @@ DEMO_CATALOG_ITEMS = [
         "amount_paise": 240000,  # ₹2,400.00
         "currency": "INR",
         "trust_inputs": {
-            "is_new_merchant": False,
             "is_verified_merchant": True,
             "is_high_risk_category": False,
-            "is_price_outlier": False,
         },
     },
     {
@@ -84,10 +97,8 @@ DEMO_CATALOG_ITEMS = [
         "amount_paise": 80000,  # ₹800.00
         "currency": "INR",
         "trust_inputs": {
-            "is_new_merchant": False,
             "is_verified_merchant": True,
             "is_high_risk_category": False,
-            "is_price_outlier": False,
         },
     },
     {
@@ -99,10 +110,8 @@ DEMO_CATALOG_ITEMS = [
         "amount_paise": 450000,  # ₹4,500.00
         "currency": "INR",
         "trust_inputs": {
-            "is_new_merchant": False,
             "is_verified_merchant": True,
             "is_high_risk_category": False,
-            "is_price_outlier": False,
         },
     },
     {
@@ -114,10 +123,8 @@ DEMO_CATALOG_ITEMS = [
         "amount_paise": 100000,  # ₹1,000.00
         "currency": "INR",
         "trust_inputs": {
-            "is_new_merchant": True,
             "is_verified_merchant": False,
             "is_high_risk_category": True,
-            "is_price_outlier": False,
         },
     },
     {
@@ -129,13 +136,16 @@ DEMO_CATALOG_ITEMS = [
         "amount_paise": 2800000,  # ₹28,000.00
         "currency": "INR",
         "trust_inputs": {
-            "is_new_merchant": False,
             "is_verified_merchant": True,
             "is_high_risk_category": False,
-            "is_price_outlier": False,
         },
     },
 ]
+
+# Sample price history: one price a week for 12 weeks, a few percent either side of the usual
+# price. Every item is at its usual price today, except the ones listed here.
+DEMO_USUAL_PRICES = {"aws-gpu-burst": 125000}
+WEEKLY_VARIATION_PERCENT = (0, -2, 1, 3, -1, 0, 2, -3, 0, 1, -1, 0)
 
 DEMO_ENVELOPES = [
     {
@@ -189,19 +199,53 @@ DEMO_AGENT_KEYS: list[dict[str, Any]] = [
 ]
 
 
-def seed_demo_data(session: Session) -> dict[str, Any]:
-    """Create the demo user, policy, envelopes, agent keys and catalog. Safe to run twice."""
-    # 1. User
-    user = session.get(User, DEMO_USER_ID)
-    if not user:
-        user = User(
-            id=DEMO_USER_ID,
-            email="admin@agentwallet.dev",
-            display_name="Corporate FinOps Controller",
+def ensure_owner(session: Session) -> None:
+    """The one person who can sign in to the dashboard."""
+    if not session.get(User, DEMO_USER_ID):
+        session.add(
+            User(
+                id=DEMO_USER_ID,
+                email="admin@agentwallet.dev",
+                display_name="Corporate FinOps Controller",
+            )
         )
-        session.add(user)
         session.flush()
-        logger.info("Created user: %s (%s)", user.display_name, user.id)
+
+
+def seed_catalog(session: Session) -> None:
+    for item_data in DEMO_CATALOG_ITEMS:
+        if not session.get(CatalogItem, item_data["id"]):
+            session.add(CatalogItem(**item_data))
+    session.flush()
+    _seed_price_history(session)
+
+
+def _seed_price_history(session: Session) -> None:
+    """Give each item that has no recent history a sample one, ending last week."""
+    today = clock.today()
+    recent = select(PricePoint.catalog_item_id).where(
+        PricePoint.observed_on >= today - timedelta(days=HISTORY_DAYS)
+    )
+    has_history = set(session.scalars(recent))
+    for item in DEMO_CATALOG_ITEMS:
+        if item["id"] in has_history:
+            continue
+        usual = DEMO_USUAL_PRICES.get(item["id"], item["amount_paise"])
+        for weeks_ago, percent in enumerate(WEEKLY_VARIATION_PERCENT, start=1):
+            session.add(
+                PricePoint(
+                    catalog_item_id=item["id"],
+                    observed_on=today - timedelta(weeks=weeks_ago),
+                    amount_paise=usual * (100 + percent) // 100,
+                )
+            )
+    session.flush()
+
+
+def seed_demo_data(session: Session) -> dict[str, Any]:
+    """Create the demo owner, policy, envelopes, agent keys and catalog. Safe to run twice."""
+    # 1. Owner
+    ensure_owner(session)
 
     # 2. Policy: Enterprise Autonomous FinOps Policy
     policy = session.get(Policy, DEMO_POLICY_ID)
@@ -288,21 +332,8 @@ def seed_demo_data(session: Session) -> dict[str, Any]:
             session.add(existing_key)
             session.flush()
 
-    # 4. Catalog Items
-    for item_data in DEMO_CATALOG_ITEMS:
-        item = session.get(CatalogItem, item_data["id"])
-        if not item:
-            item = CatalogItem(
-                id=item_data["id"],
-                merchant_id=item_data["merchant_id"],
-                merchant_name=item_data["merchant_name"],
-                name=item_data["name"],
-                category=item_data["category"],
-                amount_paise=item_data["amount_paise"],
-                currency=item_data["currency"],
-                trust_inputs=item_data["trust_inputs"],
-            )
-            session.add(item)
+    # 4. Catalog
+    seed_catalog(session)
 
     session.commit()
     return {
@@ -311,6 +342,15 @@ def seed_demo_data(session: Session) -> dict[str, Any]:
         "catalog_count": len(DEMO_CATALOG_ITEMS),
         "envelope_count": len(DEMO_ENVELOPES),
     }
+
+
+async def async_seed_startup(session: AsyncSession) -> None:
+    """The shop catalog is always there. The demo wallet and its public keys only in demo mode."""
+    if get_settings().DEMO_MODE:
+        await async_seed_demo_data(session)
+    else:
+        await session.run_sync(seed_catalog)
+        await session.commit()
 
 
 async def async_seed_demo_data(session: AsyncSession) -> dict[str, Any]:

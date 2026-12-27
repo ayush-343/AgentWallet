@@ -12,7 +12,6 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     Date,
-    DateTime,
     ForeignKey,
     Index,
     Integer,
@@ -25,7 +24,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import JSON
 
-from app.db.base import Base, TimestampMixin, utc_now
+from app.db.base import Base, TimestampMixin, UTCDateTime, utc_now
 
 # Fallback to standard JSON type on SQLite for in-memory tests, JSONB on PostgreSQL
 JSON_TYPE = JSON().with_variant(JSONB, "postgresql")
@@ -37,6 +36,9 @@ class User(Base, TimestampMixin):
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
     display_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    # Where this owner's audit chain ends. See app/audit/service.py.
+    audit_sequence: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    audit_head_hash: Mapped[str] = mapped_column(String(64), default="", nullable=False)
 
     policies: Mapped[list[Policy]] = relationship("Policy", back_populates="user")
     agent_runs: Mapped[list[AgentRun]] = relationship("AgentRun", back_populates="user")
@@ -77,7 +79,7 @@ class Policy(Base, TimestampMixin):
     min_trust_score_auto_approve: Mapped[int] = mapped_column(Integer, default=70, nullable=False)
     rule_snapshot: Mapped[dict[str, Any]] = mapped_column(JSON_TYPE, default=dict, nullable=False)
 
-    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
 
     user: Mapped[User] = relationship("User", back_populates="policies")
     proposals: Mapped[list[Proposal]] = relationship("Proposal", back_populates="policy")
@@ -127,6 +129,22 @@ class CatalogItem(Base, TimestampMixin):
     proposals: Mapped[list[Proposal]] = relationship("Proposal", back_populates="catalog_item")
 
 
+class PricePoint(Base):
+    """What an item cost on one day."""
+
+    __tablename__ = "price_points"
+    __table_args__ = (
+        UniqueConstraint("catalog_item_id", "observed_on", name="uq_price_points_item_day"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    catalog_item_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("catalog_items.id", ondelete="CASCADE"), nullable=False
+    )
+    observed_on: Mapped[date] = mapped_column(Date, nullable=False)
+    amount_paise: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+
 class Proposal(Base, TimestampMixin):
     __tablename__ = "proposals"
     __table_args__ = (Index("ix_proposals_policy_state", "policy_id", "state"),)
@@ -151,9 +169,7 @@ class Proposal(Base, TimestampMixin):
     currency: Mapped[str] = mapped_column(String(3), default="INR", nullable=False)
     agent_rationale: Mapped[str] = mapped_column(Text, nullable=False)
     state: Mapped[str] = mapped_column(String(32), default="DRAFT", nullable=False)
-    submitted_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=utc_now, nullable=False
-    )
+    submitted_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now, nullable=False)
 
     user: Mapped[User] = relationship("User", back_populates="proposals")
     policy: Mapped[Policy] = relationship("Policy", back_populates="proposals")
@@ -192,12 +208,8 @@ class PolicyEvaluation(Base):
     rule_trace: Mapped[list[dict[str, Any]]] = mapped_column(
         JSON_TYPE, default=list, nullable=False
     )
-    evaluated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=utc_now, nullable=False
-    )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=utc_now, nullable=False
-    )
+    evaluated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now, nullable=False)
 
     proposal: Mapped[Proposal] = relationship("Proposal", back_populates="evaluation")
 
@@ -224,9 +236,7 @@ class BudgetLedgerEntry(Base):
     status: Mapped[str] = mapped_column(
         String(32), default="ACTIVE", nullable=False
     )  # ACTIVE, RELEASED, CAPTURED, EXPIRED
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=utc_now, nullable=False
-    )
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now, nullable=False)
 
     policy: Mapped[Policy] = relationship("Policy", back_populates="ledger_entries")
     proposal: Mapped[Proposal] = relationship("Proposal", back_populates="ledger_entries")
@@ -244,12 +254,8 @@ class Approval(Base):
     )
     decision: Mapped[str] = mapped_column(String(32), nullable=False)  # APPROVED, REJECTED
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
-    decided_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=utc_now, nullable=False
-    )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=utc_now, nullable=False
-    )
+    decided_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now, nullable=False)
 
     proposal: Mapped[Proposal] = relationship("Proposal", back_populates="approval")
 
@@ -290,21 +296,25 @@ class WebhookEvent(Base):
     event_type: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
     payload_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     payload: Mapped[dict[str, Any]] = mapped_column(JSON_TYPE, nullable=False)
-    received_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=utc_now, nullable=False
-    )
-    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    received_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now, nullable=False)
+    processed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     status: Mapped[str] = mapped_column(String(32), default="RECEIVED", nullable=False)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=utc_now, nullable=False
-    )
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now, nullable=False)
 
 
 class AuditEvent(Base):
     __tablename__ = "audit_events"
-    __table_args__ = (Index("ix_audit_events_aggregate_created", "aggregate_id", "created_at"),)
+    __table_args__ = (
+        Index("ix_audit_events_aggregate_created", "aggregate_id", "created_at"),
+        Index("uq_audit_events_user_sequence", "user_id", "sequence", unique=True),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    # The chain. Only records from before it existed lack these.
+    user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    sequence: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    prev_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     aggregate_type: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     aggregate_id: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
     event_type: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
@@ -312,9 +322,7 @@ class AuditEvent(Base):
     actor_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     correlation_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     payload: Mapped[dict[str, Any]] = mapped_column(JSON_TYPE, default=dict, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=utc_now, nullable=False
-    )
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now, nullable=False)
 
 
 class CategoryEnvelope(Base, TimestampMixin):
@@ -356,7 +364,11 @@ class AgentApiKey(Base, TimestampMixin):
     allowed_categories: Mapped[list[str]] = mapped_column(JSON_TYPE, default=list, nullable=False)
     max_tx_amount_paise: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_used_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
 
     user: Mapped[User] = relationship("User", back_populates="agent_api_keys")
+
+    @property
+    def is_usable(self) -> bool:
+        return self.is_active and (self.expires_at is None or self.expires_at > utc_now())

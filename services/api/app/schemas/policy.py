@@ -6,23 +6,26 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-from app.domain.enums import PolicyDecision, PolicyStatus, ReasonCode
+from app.domain.enums import PolicyDecision, PolicyStatus, ReasonCode, RecurringPeriod
+
+# Spending is recorded in lower case, so every limit must be too, or it would never match.
+CategoryCode = Annotated[
+    str, StringConstraints(strip_whitespace=True, to_lower=True, min_length=1, max_length=64)
+]
 
 
 class CategoryEnvelopeCreate(BaseModel):
-    category_code: str = Field(
-        ..., min_length=1, max_length=64, description="Category code (e.g. cloud_compute)"
-    )
+    category_code: CategoryCode = Field(..., description="Category code (e.g. cloud_compute)")
     name: str = Field(
         ..., min_length=1, max_length=255, description="Display name for the envelope"
     )
     allocated_paise: int = Field(..., gt=0, description="Allocated amount in paise")
-    recurring_period: str = Field(
-        default="MONTHLY", description="Cadence: NONE, DAILY, WEEKLY, MONTHLY"
+    recurring_period: RecurringPeriod = Field(
+        default=RecurringPeriod.MONTHLY, description="How often the envelope refills"
     )
     per_tx_limit_paise: int = Field(..., gt=0, description="Max spend for a single transaction")
     auto_approve_threshold_paise: int = Field(
@@ -63,10 +66,10 @@ class PolicyBase(BaseModel):
     approval_threshold_paise: int = Field(
         ..., gt=0, description="Transactions above this amount require human approval"
     )
-    allowed_categories: list[str] = Field(
+    allowed_categories: list[CategoryCode] = Field(
         default_factory=list, description="List of allowed product categories"
     )
-    blocked_categories: list[str] = Field(
+    blocked_categories: list[CategoryCode] = Field(
         default_factory=list, description="List of blocked product categories"
     )
     allowed_merchant_ids: list[str] = Field(
@@ -87,6 +90,13 @@ class PolicyCreate(PolicyBase):
     envelopes: list[CategoryEnvelopeCreate] = Field(
         default_factory=list, description="Granular category envelope allocations"
     )
+
+    @model_validator(mode="after")
+    def one_envelope_per_category(self) -> PolicyCreate:
+        codes = [envelope.category_code for envelope in self.envelopes]
+        if len(codes) != len(set(codes)):
+            raise ValueError("Each category can have only one envelope.")
+        return self
 
 
 class PolicyResponse(PolicyBase):

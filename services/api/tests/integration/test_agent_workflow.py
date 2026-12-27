@@ -29,7 +29,7 @@ async def test_agent_workflow_full_matrix(client: AsyncClient) -> None:
         "approval_threshold_paise": 200000,  # ₹2,000.00
         "allowed_categories": ["office_supplies"],
         "blocked_categories": ["gambling"],
-        "allowed_merchant_ids": ["demo-paper-co", "demo-furniture-mart"],
+        "allowed_merchant_ids": ["staples-corporate", "steelcase-workplace"],
         "new_merchant_requires_approval": True,
         "min_trust_score_auto_approve": 70,
     }
@@ -49,7 +49,7 @@ async def test_agent_workflow_full_matrix(client: AsyncClient) -> None:
     assert r1["state"] == "APPROVED"
     assert r1["next_action"] == "CREATE_CHECKOUT"
     assert r1["amount_paise"] == 80000
-    assert r1["trust_score"] == 100
+    assert r1["trust_score"] == 90
     assert "WITHIN_POLICY" in r1["reason_codes"]
 
     # Case 2: Require Human Approval Flow (₹4,500 Chair > ₹2,000 threshold)

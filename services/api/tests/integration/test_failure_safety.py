@@ -66,7 +66,7 @@ async def test_failure_and_safety_hardening(client: AsyncClient) -> None:
             "approval_threshold_paise": 200000,
             "allowed_categories": ["office_supplies"],
             "blocked_categories": ["gambling"],
-            "allowed_merchant_ids": ["demo-paper-co"],
+            "allowed_merchant_ids": ["staples-corporate"],
             "new_merchant_requires_approval": True,
             "min_trust_score_auto_approve": 70,
             "expires_at": (datetime.now(UTC) - timedelta(days=1)).isoformat(),
@@ -174,7 +174,7 @@ async def test_failure_and_safety_hardening(client: AsyncClient) -> None:
             "approval_threshold_paise": 200000,  # ₹2,000 threshold
             "allowed_categories": ["office_supplies"],
             "blocked_categories": ["gambling"],
-            "allowed_merchant_ids": ["demo-paper-co", "demo-furniture-mart"],
+            "allowed_merchant_ids": ["staples-corporate", "steelcase-workplace"],
             "new_merchant_requires_approval": True,
             "min_trust_score_auto_approve": 70,
         },

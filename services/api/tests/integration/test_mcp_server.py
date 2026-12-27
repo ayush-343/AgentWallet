@@ -98,7 +98,7 @@ async def test_nothing_that_fits_is_an_answer(call_tool: CallTool) -> None:
     """This used to crash on the missing proposal."""
     result = await call_tool("request_purchase", request="Get a ceiling fan")
     assert result["proposal_id"] is None
-    assert "Nothing in the catalog" in result["answer"]
+    assert "no item that clearly fits" in result["answer"]
 
 
 async def test_the_wallet_status_matches_the_dashboard(
@@ -123,7 +123,7 @@ async def test_the_wallet_status_matches_the_dashboard(
         (1000001, "hardware", False, "daily"),
         (2000001, "hardware", False, "total"),
         (1000000, "Office_Supplies", True, None),
-        (600001, "cloud_compute", False, "Cloud Infrastructure & Compute envelope"),
+        (600001, "cloud_compute", False, "Cloud envelope"),
     ],
 )
 async def test_the_budget_check_knows_every_limit(

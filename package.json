@@ -13,7 +13,7 @@
     "check": "npm run lint && npm run type-check && npm test && npm run build",
     "seed": "cd services/api && uv run python -m seeds.seed_demo",
     "eval": "cd services/api && uv run python -m evals.run",
-    "eval:report": "cd services/api && uv run python -m evals.report",
+    "eval:report": "cd services/api && uv run python -m evals.report && cd ../.. && node scripts/copy-test-results.mjs",
     "demo:tamper": "cd services/api && uv run python -m seeds.tamper_demo"
   },
   "engines": {

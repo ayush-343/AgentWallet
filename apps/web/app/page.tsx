@@ -1,17 +1,22 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { AgentKeysTab } from "../components/AgentKeysTab";
-import { AgentProcurementTab } from "../components/AgentProcurementTab";
-import { AuditTrailTab } from "../components/AuditTrailTab";
+import { ApprovalsScreen } from "../components/ApprovalsScreen";
+import { AuditScreen } from "../components/AuditScreen";
+import { BudgetScreen } from "../components/BudgetScreen";
+import { BuyScreen } from "../components/BuyScreen";
+import { Dialog } from "../components/Dialog";
+import { GuideDialog } from "../components/GuideDialog";
 import { Header } from "../components/Header";
-import { IntegrationGuideModal } from "../components/IntegrationGuideModal";
+import { KeysScreen } from "../components/KeysScreen";
 import { LoginScreen } from "../components/LoginScreen";
-import { OnboardingWizard } from "../components/OnboardingWizard";
-import { OverviewTab } from "../components/OverviewTab";
-import { PolicyEditorTab } from "../components/PolicyEditorTab";
-import { NavTab, Sidebar } from "../components/Sidebar";
-import { api, ApiError } from "../lib/api";
+import { PolicyScreen } from "../components/PolicyScreen";
+import { ResultsScreen } from "../components/ResultsScreen";
+import { SetupScreen } from "../components/SetupScreen";
+import { Sidebar } from "../components/Sidebar";
+import { Button, Notice } from "../components/ui";
+import { api, ApiError, type CreateAgentKeyInput } from "../lib/api";
+import { goTo, SCREENS, useScreen } from "../lib/screens";
 import {
   AgentApiKey,
   BudgetState,
@@ -40,15 +45,15 @@ async function fetchDashboard() {
 }
 
 export default function HomePage() {
-  const [activeTab, setActiveTab] = useState<NavTab>("overview");
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const screen = useScreen();
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [activePolicy, setActivePolicy] = useState<Policy | null>(null);
   const [allPolicies, setAllPolicies] = useState<Policy[]>([]);
   const [budget, setBudget] = useState<BudgetState | null>(null);
   const [agentKeys, setAgentKeys] = useState<AgentApiKey[]>([]);
   const [proposals, setProposals] = useState<ProposalDetail[]>([]);
-  const [selectedProposalForInspection, setSelectedProposalForInspection] =
-    useState<ProposalDetail | null>(null);
+  // A purchase opened from another screen. The Buy screen shows it with its steps.
+  const [opened, setOpened] = useState<ProposalDetail | null>(null);
 
   // Who is signed in. Null until the API has answered.
   const [session, setSession] = useState<SessionInfo | null>(null);
@@ -57,9 +62,13 @@ export default function HomePage() {
   // User Profile & Onboarding State
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [showOnboarding, setShowOnboarding] = useState(false);
-  const [showGuideModal, setShowGuideModal] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
 
   const [isLoading, setIsLoading] = useState(true);
+  // Without this, a failed first load would look like an empty wallet
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const [resets, setResets] = useState(0);
+  const [isAskingReset, setIsAskingReset] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -73,6 +82,7 @@ export default function HomePage() {
           setProposals(data.proposals);
           setUserProfile(data.profile);
           setBudget(data.budget);
+          setHasLoaded(true);
           setErrorMsg(null);
         })
         .catch((err: Error) => {
@@ -112,48 +122,32 @@ export default function HomePage() {
     }
   };
 
-  const handleResetDemo = useCallback(async () => {
-    if (
-      !confirm(
-        "Delete every purchase, policy, key and audit record, and load the demo data again?"
-      )
-    ) {
-      return;
-    }
+  const handleResetDemo = async () => {
     setIsResetting(true);
     setErrorMsg(null);
     try {
       await api.resetDemo();
+      setOpened(null);
+      setResets((count) => count + 1);
       await loadData();
     } catch (err: any) {
-      setErrorMsg(err.message || "Failed to reset state");
+      setErrorMsg(err.message || "The demo could not be reset.");
     } finally {
       setIsResetting(false);
-    }
-  }, [loadData]);
-
-  const handleCreateAgentKey = async (payload: {
-    name: string;
-    allowed_categories: string[];
-    max_tx_amount_paise?: number | null;
-  }) => {
-    try {
-      const created = await api.createAgentKey(payload);
-      await loadData();
-      return created;
-    } catch (err: any) {
-      setErrorMsg(err.message || "Failed to create agent key");
-      return null;
+      setIsAskingReset(false);
     }
   };
 
+  // The dialogs that call these two show the error themselves
+  const handleCreateAgentKey = async (input: CreateAgentKeyInput) => {
+    const created = await api.createAgentKey(input);
+    await loadData();
+    return created;
+  };
+
   const handleRevokeAgentKey = async (keyId: string) => {
-    try {
-      await api.revokeAgentKey(keyId);
-      await loadData();
-    } catch (err: any) {
-      setErrorMsg(err.message || "Failed to revoke agent key");
-    }
+    await api.revokeAgentKey(keyId);
+    await loadData();
   };
 
   const handleOnboardingComplete = (user: UserProfile, policy: Policy) => {
@@ -171,42 +165,32 @@ export default function HomePage() {
     if (isSignedIn) loadData();
   }, [isSignedIn, loadData]);
 
-  const pendingApprovalsCount = proposals.filter(
-    (p) => p.state === "PENDING_APPROVAL"
-  ).length;
+  // The braces matter: scrollTo can return a promise, and React would take it for a clean-up function
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [screen]);
 
   if (!session) {
     return (
-      <main className="min-h-screen flex items-center justify-center p-4 text-sm text-slate-300">
+      <main className="min-h-dvh grid place-items-center p-6">
         {errorMsg ? (
-          <div role="alert" className="max-w-md space-y-4 text-center">
-            <p>{errorMsg}</p>
-            <button
-              onClick={loadSession}
-              className="px-4 py-2 rounded-xl font-semibold text-slate-950 bg-cyan-400 hover:bg-cyan-300 transition-colors"
-            >
-              Try again
-            </button>
-          </div>
+          <Notice tone="bad" className="max-w-lg" action={<Button size="sm" onClick={loadSession}>Try again</Button>}>
+            {errorMsg}
+          </Notice>
         ) : (
-          <p role="status">Opening AgentWallet...</p>
+          <p role="status" className="text-mute">Opening AgentWallet</p>
         )}
       </main>
     );
   }
 
   if (!session.signed_in) {
-    return (
-      <LoginScreen
-        session={session}
-        onSignedIn={() => setSession({ ...session, signed_in: true })}
-      />
-    );
+    return <LoginScreen session={session} onSignedIn={() => setSession({ ...session, signed_in: true })} />;
   }
 
   if (showOnboarding) {
     return (
-      <OnboardingWizard
+      <SetupScreen
         onComplete={handleOnboardingComplete}
         onCancel={() => setShowOnboarding(false)}
         currentName={userProfile?.display_name ?? ""}
@@ -215,113 +199,97 @@ export default function HomePage() {
     );
   }
 
+  const openPurchase = (proposal: ProposalDetail) => {
+    setOpened(proposal);
+    goTo("buy");
+  };
+
   return (
-    <div className="min-h-screen bg-[#070B14] text-slate-100 flex">
-      {/* 1. Left Collapsible Sidebar */}
+    <div className="min-h-dvh lg:pl-[232px]">
       <Sidebar
-        activeTab={activeTab}
-        setActiveTab={(tab) => {
-          setActiveTab(tab);
-          setSelectedProposalForInspection(null);
-        }}
-        isCollapsed={isSidebarCollapsed}
-        setIsCollapsed={setIsSidebarCollapsed}
-        activePolicy={activePolicy}
-        pendingApprovalsCount={pendingApprovalsCount}
-        onResetDemo={session.demo_mode ? handleResetDemo : undefined}
+        screen={screen}
+        waiting={proposals.filter((proposal) => proposal.state === "PENDING_APPROVAL").length}
+        policy={activePolicy}
+        isOpen={isMenuOpen}
+        onClose={() => setIsMenuOpen(false)}
+        onOpenGuide={() => setShowGuide(true)}
+      />
+      <Header
+        title={SCREENS.find(({ id }) => id === screen)!.label}
+        budget={budget}
+        user={userProfile}
         paymentsSimulated={session.payments_simulated}
-        onOpenGuide={() => setShowGuideModal(true)}
-        isResetting={isResetting}
+        isLoading={isLoading}
+        onOpenMenu={() => setIsMenuOpen(true)}
+        onRefresh={refresh}
+        onNewSetup={() => setShowOnboarding(true)}
+        onResetDemo={session.demo_mode ? () => setIsAskingReset(true) : undefined}
+        onSignOut={handleSignOut}
       />
 
-      {/* 2. Main Content Area */}
-      <div
-        className={`flex-1 flex flex-col min-w-0 transition-all duration-300 ${
-          isSidebarCollapsed ? "ml-20" : "ml-64"
-        }`}
-      >
-        {/* Top Header */}
-        <Header
-          activeTab={activeTab}
-          activePolicy={activePolicy}
-          budgetState={budget}
-          userProfile={userProfile}
-          onRefresh={refresh}
-          onOpenGuide={() => setShowGuideModal(true)}
-          onStartNewSetup={() => setShowOnboarding(true)}
-          onSignOut={handleSignOut}
-          paymentsSimulated={session.payments_simulated}
-          isLoading={isLoading}
-        />
+      <main className="mx-auto w-full max-w-[1400px] p-4 sm:p-6">
+        {errorMsg && (
+          <Notice tone="bad" className="mb-6" action={<Button size="sm" onClick={refresh}>Try again</Button>}>
+            {errorMsg}
+          </Notice>
+        )}
 
-        {/* Dynamic Tab Body */}
-        <main className="flex-1 p-6 max-w-7xl w-full mx-auto space-y-6">
-          {errorMsg && (
-            <div className="p-4 rounded-2xl bg-rose-950/40 border border-rose-500/40 text-xs text-rose-300 flex items-center justify-between shadow-lg">
-              <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-rose-400">error</span>
-                <span>{errorMsg}</span>
-              </div>
-              <button
-                onClick={refresh}
-                className="px-3 py-1.5 rounded-lg bg-rose-800/60 hover:bg-rose-700 text-white font-mono text-xs transition-colors"
-              >
-                Retry
-              </button>
+        {(hasLoaded || isLoading) && (
+          <>
+            {/* Stays in place on other screens, so that an agent at work is not lost */}
+            <div hidden={screen !== "buy"}>
+              <BuyScreen
+                key={`${opened?.id ?? "new"}-${resets}`}
+                policy={activePolicy}
+                budget={budget}
+                agentKeys={agentKeys}
+                opened={opened}
+                isLoading={isLoading}
+                onChanged={loadData}
+                onClear={() => setOpened(null)}
+              />
             </div>
-          )}
+            {screen === "approvals" && (
+              <ApprovalsScreen proposals={proposals} budget={budget} isLoading={isLoading} onChanged={loadData} />
+            )}
+            {screen === "budget" && (
+              <BudgetScreen policy={activePolicy} budget={budget} proposals={proposals} isLoading={isLoading} onOpen={openPurchase} />
+            )}
+            {/* Stays in place too, so that unsaved changes are not lost */}
+            <div hidden={screen !== "policy"}>
+              <PolicyScreen
+                key={resets}
+                activePolicy={activePolicy}
+                allPolicies={allPolicies}
+                proposals={proposals}
+                isLoading={isLoading}
+                onPolicyUpdated={loadData}
+              />
+            </div>
+            {screen === "keys" && (
+              <KeysScreen agentKeys={agentKeys} isLoading={isLoading} onCreateKey={handleCreateAgentKey} onRevokeKey={handleRevokeAgentKey} />
+            )}
+            {screen === "audit" && <AuditScreen proposals={proposals} isLoading={isLoading} onOpen={openPurchase} />}
+            {screen === "results" && <ResultsScreen />}
+          </>
+        )}
+      </main>
 
-          {activeTab === "overview" && (
-            <OverviewTab
-              activePolicy={activePolicy}
-              budgetState={budget}
-              proposals={proposals}
-              onNavigateTab={setActiveTab}
-              onOpenProposal={(prop) => {
-                setSelectedProposalForInspection(prop);
-                setActiveTab("procurement");
-              }}
-            />
-          )}
-
-          {activeTab === "procurement" && (
-            <AgentProcurementTab
-              activePolicy={activePolicy}
-              agentKeys={agentKeys}
-              proposals={proposals}
-              onActionComplete={loadData}
-              initialSelectedProposal={selectedProposalForInspection}
-            />
-          )}
-
-          {activeTab === "agent_keys" && (
-            <AgentKeysTab
-              agentKeys={agentKeys}
-              onCreateKey={handleCreateAgentKey}
-              onRevokeKey={handleRevokeAgentKey}
-              isLoading={isLoading}
-            />
-          )}
-
-          {activeTab === "policy" && (
-            <PolicyEditorTab
-              activePolicy={activePolicy}
-              allPolicies={allPolicies}
-              onPolicyUpdated={loadData}
-            />
-          )}
-
-          {activeTab === "audit" && (
-            <AuditTrailTab proposals={proposals} />
-          )}
-        </main>
-      </div>
-
-      {/* 3. Global Integration Guide Modal */}
-      <IntegrationGuideModal
-        isOpen={showGuideModal}
-        onClose={() => setShowGuideModal(false)}
-      />
+      {showGuide && <GuideDialog onClose={() => setShowGuide(false)} />}
+      {isAskingReset && (
+        <Dialog
+          title="Reset the demo?"
+          onClose={() => setIsAskingReset(false)}
+          actions={
+            <>
+              <Button look="danger" onClick={handleResetDemo} busy={isResetting && "Resetting"}>Delete everything and reset</Button>
+              <Button onClick={() => setIsAskingReset(false)} disabled={isResetting}>Keep my data</Button>
+            </>
+          }
+        >
+          <p>This deletes every purchase, policy, key and audit record, and loads the demo data again. It cannot be undone.</p>
+        </Dialog>
+      )}
     </div>
   );
 }

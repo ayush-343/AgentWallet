@@ -256,7 +256,7 @@ async def test_a_second_empty_search_tells_the_model_to_stop(
 async def test_no_match_without_a_model(client: AsyncClient) -> None:
     run = await buy(client, "Get a better desk lamp", provider="deterministic")
     assert (run["provider"], run["proposal_id"]) == ("deterministic", None)
-    assert "Nothing in the catalog" in run["answer"]
+    assert "no item that clearly fits" in run["answer"]
 
 
 async def test_a_model_that_never_decides_is_stopped(client: AsyncClient, script: Any) -> None:

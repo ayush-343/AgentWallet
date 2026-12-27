@@ -44,7 +44,7 @@ WEEKLY_VARIATION_PERCENT = (0, -2, 1, 3, -1, 0, 2, -3, 0, 1, -1, 0)
 DEMO_ENVELOPES = [
     {
         "category_code": "cloud_compute",
-        "name": "Cloud Infrastructure & Compute",
+        "name": "Cloud",
         "allocated_paise": 600000,  # ₹6,000.00
         "recurring_period": "MONTHLY",
         "per_tx_limit_paise": 400000,  # ₹4,000.00
@@ -52,7 +52,7 @@ DEMO_ENVELOPES = [
     },
     {
         "category_code": "saas_subscriptions",
-        "name": "SaaS & Generative AI APIs",
+        "name": "Software and AI",
         "allocated_paise": 400000,  # ₹4,000.00
         "recurring_period": "MONTHLY",
         "per_tx_limit_paise": 250000,  # ₹2,500.00
@@ -60,7 +60,7 @@ DEMO_ENVELOPES = [
     },
     {
         "category_code": "office_supplies",
-        "name": "Workplace & Facilities Operations",
+        "name": "Office",
         "allocated_paise": 1000000,  # ₹10,000.00
         "recurring_period": "MONTHLY",
         "per_tx_limit_paise": 500000,  # ₹5,000.00
@@ -70,21 +70,21 @@ DEMO_ENVELOPES = [
 
 DEMO_AGENT_KEYS: list[dict[str, Any]] = [
     {
-        "name": "Kubernetes Cluster Auto-Scaler Bot",
+        "name": "Cloud scaling bot",
         "raw_key": "agw_live_k8s_autoscaler_prod_token_9f8e7d6c5b4a3",
         "key_prefix": "agw_live_k8s_autoscaler...",
         "allowed_categories": ["cloud_compute", "developer_tools"],
         "max_tx_amount_paise": 400000,
     },
     {
-        "name": "FinOps AI Inference Dispatcher",
+        "name": "Software buyer",
         "raw_key": "agw_live_finops_inference_prod_token_8a7b6c5d4e3f2",
         "key_prefix": "agw_live_finops_infer...",
         "allowed_categories": ["saas_subscriptions"],
         "max_tx_amount_paise": 250000,
     },
     {
-        "name": "Facilities Procurement Assistant",
+        "name": "Office assistant",
         "raw_key": "agw_live_facilities_ops_prod_token_1a2b3c4d5e6f7",
         "key_prefix": "agw_live_facilities_ops...",
         "allowed_categories": ["office_supplies"],
@@ -100,7 +100,7 @@ def ensure_owner(session: Session) -> None:
             User(
                 id=DEMO_USER_ID,
                 email="admin@agentwallet.dev",
-                display_name="Corporate FinOps Controller",
+                display_name="Finance Owner",
             )
         )
         session.flush()
@@ -145,13 +145,13 @@ def seed_demo_data(session: Session) -> dict[str, Any]:
     # 1. Owner
     ensure_owner(session)
 
-    # 2. Policy: Enterprise Autonomous FinOps Policy
+    # 2. Policy
     policy = session.get(Policy, DEMO_POLICY_ID)
     if not policy:
         policy = Policy(
             id=DEMO_POLICY_ID,
             user_id=DEMO_USER_ID,
-            name="Enterprise Autonomous FinOps Policy v2.1",
+            name="Company spending",
             version=1,
             status=PolicyStatus.ACTIVE,
             purpose=(
@@ -182,7 +182,7 @@ def seed_demo_data(session: Session) -> dict[str, Any]:
             new_merchant_requires_approval=True,
             min_trust_score_auto_approve=75,
             rule_snapshot={
-                "name": "Enterprise Autonomous FinOps Policy v2.1",
+                "name": "Company spending",
                 "total_limit_paise": 2000000,
                 "daily_limit_paise": 1000000,
                 "allowed_categories": ["cloud_compute", "saas_subscriptions", "office_supplies"],

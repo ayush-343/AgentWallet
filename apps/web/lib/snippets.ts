@@ -1,4 +1,4 @@
-/** Ready-to-paste ways to connect an agent. Both need a key from the Agent keys tab. */
+/** Ready-to-paste ways to connect an agent. Both need a key from the Agent keys screen. */
 export const MCP_CONFIG = `{
   "mcpServers": {
     "agentwallet": {
@@ -28,6 +28,9 @@ run = agent.post("/agent/runs", json={
     "request": "Buy EC2 compute for tonight's build",
 }).json()
 
-print(run["decision"], run["item_name"], run["amount_paise"] / 100)
-for reason in run["explanations"]:
-    print("-", reason)`;
+if run["proposal_id"] is None:
+    print("Nothing was proposed")
+else:
+    print(run["decision"], run["item_name"], run["amount_paise"] / 100)
+    for reason in run["explanations"]:
+        print("-", reason)`;

@@ -195,7 +195,7 @@ def _outcome(toolbox: Toolbox, answer: str = "") -> Outcome:
             f"{', after a person approves it' if needs_person else ''}."
         )
     if not answer and not toolbox.submitted:
-        answer = "Nothing in the catalog matches this request."
+        answer = "The agent found no item that clearly fits this request."
     return Outcome(answer, toolbox.submitted, toolbox.suggestion)
 
 

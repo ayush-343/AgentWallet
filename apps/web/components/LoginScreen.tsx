@@ -1,8 +1,10 @@
 "use client";
 
-import { FormEvent, useState } from "react";
-import { api } from "../lib/api";
-import { SessionInfo } from "../types";
+import { useRef, useState, type FormEvent } from "react";
+import { api, ApiError } from "../lib/api";
+import type { SessionInfo } from "../types";
+import { Icon } from "./icons";
+import { Button, Field, Input, Notice, Panel } from "./ui";
 
 interface LoginScreenProps {
   session: SessionInfo;
@@ -11,78 +13,93 @@ interface LoginScreenProps {
 
 export function LoginScreen({ session, onSignedIn }: LoginScreenProps) {
   const [password, setPassword] = useState(session.demo_password ?? "");
+  const [isShown, setIsShown] = useState(false);
   const [isSigningIn, setIsSigningIn] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [wrongPassword, setWrongPassword] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setIsSigningIn(true);
-    setErrorMsg(null);
+    setWrongPassword(null);
+    setFailure(null);
     try {
       await api.login(password);
       onSignedIn();
-    } catch (err: any) {
-      setErrorMsg(err.message || "Could not sign in.");
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setWrongPassword(`${err.message} Check it and try again.`);
+        formRef.current?.querySelector("input")?.focus();
+      } else {
+        setFailure(err instanceof Error ? err.message : "Could not sign in. Try again.");
+      }
       setIsSigningIn(false);
     }
   };
 
   return (
-    <main className="min-h-screen flex items-center justify-center p-4">
-      <form
-        onSubmit={handleSubmit}
-        className="w-full max-w-sm p-7 rounded-2xl bg-[#0C2340]/60 border border-slate-800/90 shadow-2xl space-y-5"
-      >
-        <div className="flex items-center gap-3">
-          <span className="material-symbols-outlined text-2xl text-cyan-400">
-            account_balance_wallet
-          </span>
-          <h1 className="text-lg font-bold text-slate-100">Sign in to AgentWallet</h1>
-        </div>
-        <p className="text-sm text-slate-300 leading-relaxed">
-          Only you can approve purchases, change limits and create agent keys. Agents use their own
-          keys and cannot sign in here.
-        </p>
-
-        <div className="space-y-1.5">
-          <label htmlFor="password" className="block text-xs font-semibold text-slate-300">
-            Owner password
-          </label>
-          <input
-            id="password"
-            type="password"
-            autoComplete="current-password"
-            autoFocus
-            required
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            aria-describedby="password-help"
-            className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 focus:border-cyan-400 focus:outline-none focus:ring-1 focus:ring-cyan-400 text-sm text-slate-100"
-          />
-          <p id="password-help" className="text-xs text-slate-400">
-            {session.demo_password
-              ? "This is a demo with sample data, so the password is filled in for you."
-              : "It is the OWNER_PASSWORD from the server's settings."}
-          </p>
+    <main className="min-h-dvh flex flex-col items-center justify-center px-4 py-10">
+      <div className="w-full max-w-[420px]">
+        <div className="mb-8 text-center">
+          <Icon name="wallet" className="mx-auto size-11 text-blue" />
+          <h1 className="mt-3 text-3xl font-bold tracking-display">AgentWallet</h1>
+          <p className="mt-1.5 text-lg text-mute">Agents buy. The wallet decides.</p>
         </div>
 
-        {errorMsg && (
-          <p
-            role="alert"
-            className="p-3 rounded-xl bg-rose-950/40 border border-rose-500/40 text-xs text-rose-300"
-          >
-            {errorMsg}
+        <Panel aria-labelledby="sign-in-title" className="p-6 sm:p-8">
+          <h2 id="sign-in-title" className="text-xl font-semibold tracking-heading">Sign in</h2>
+          <p className="mt-1.5 text-body">
+            Only you can approve purchases, change limits and create agent keys. Agents use their own keys and
+            cannot sign in here.
           </p>
-        )}
 
-        <button
-          type="submit"
-          disabled={isSigningIn || !password}
-          className="w-full py-2.5 rounded-xl text-sm font-bold text-slate-950 bg-cyan-400 hover:bg-cyan-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300 disabled:opacity-50 transition-colors"
-        >
-          {isSigningIn ? "Signing in..." : "Sign in"}
-        </button>
-      </form>
+          <form ref={formRef} onSubmit={handleSubmit} className="mt-6 space-y-5">
+            <Field
+              id="password"
+              label="Owner password"
+              error={wrongPassword}
+              help={
+                session.demo_password
+                  ? "This is a demo with sample data, so the password is filled in for you."
+                  : "It is the OWNER_PASSWORD from the server's settings."
+              }
+            >
+              <div className="relative">
+                <Input
+                  id="password"
+                  type={isShown ? "text" : "password"}
+                  autoComplete="current-password"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  autoFocus
+                  required
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  aria-invalid={Boolean(wrongPassword)}
+                  aria-describedby="password-help"
+                  className="!pr-20"
+                />
+                <button
+                  type="button"
+                  onClick={() => setIsShown(!isShown)}
+                  aria-label={isShown ? "Hide the password" : "Show the password"}
+                  aria-controls="password"
+                  className="absolute inset-y-px right-px w-[68px] rounded text-sm font-semibold text-blue hover:text-blue-dark hover:bg-blue-tint transition-colors duration-150"
+                >
+                  {isShown ? "Hide" : "Show"}
+                </button>
+              </div>
+            </Field>
+
+            {failure && <Notice tone="bad">{failure}</Notice>}
+
+            <Button look="primary" type="submit" className="w-full" busy={isSigningIn && "Signing in"} disabled={!password}>
+              Sign in
+            </Button>
+          </form>
+        </Panel>
+      </div>
     </main>
   );
 }

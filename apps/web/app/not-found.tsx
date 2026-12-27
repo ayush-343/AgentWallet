@@ -2,13 +2,13 @@ import Link from "next/link";
 
 export default function NotFound() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-950 text-white">
-      <div className="text-center">
-        <h2 className="text-2xl font-bold">404 - Page Not Found</h2>
-        <Link href="/" className="mt-4 inline-block text-blue-400 underline">
-          Return Home
+    <main className="min-h-dvh grid place-items-center p-6 text-center">
+      <div>
+        <h1 className="text-2xl font-bold tracking-display">There is no page here</h1>
+        <Link href="/" className="mt-3 inline-block font-semibold text-blue underline underline-offset-4 hover:text-blue-dark">
+          Go to AgentWallet
         </Link>
       </div>
-    </div>
+    </main>
   );
 }

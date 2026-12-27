@@ -5,6 +5,7 @@ import type {
   AuditEvent,
   AuditVerification,
   BudgetState,
+  CatalogItem,
   CheckoutResponse,
   ModelOption,
   ModelProvider,
@@ -112,6 +113,18 @@ export interface RunAgentInput {
   quantity?: number;
 }
 
+const PAGE_SIZE = 100;
+
+/** Every purchase, newest first. The API gives them in pages. */
+async function listProposals(): Promise<ProposalDetail[]> {
+  const found = new Map<string, ProposalDetail>();
+  for (let offset = 0; ; offset += PAGE_SIZE) {
+    const page = await get<ProposalDetail[]>(`/proposals?limit=${PAGE_SIZE}&offset=${offset}`);
+    page.forEach((proposal) => found.set(proposal.id, proposal));
+    if (page.length < PAGE_SIZE) return [...found.values()];
+  }
+}
+
 export const api = {
   // Policies and budget
   getActivePolicy: () => get<Policy>("/policies/active"),
@@ -121,6 +134,7 @@ export const api = {
   activatePolicy: (policyId: string) => post<Policy>(`/policies/${policyId}/activate`),
 
   // Agent keys
+  listCatalog: () => get<CatalogItem[]>("/catalog"),
   listAgentKeys: () => get<AgentApiKey[]>("/agent-keys"),
   createAgentKey: (input: CreateAgentKeyInput) => post<AgentApiKey>("/agent-keys", input),
   revokeAgentKey: (keyId: string) => request<void>("DELETE", `/agent-keys/${keyId}`),
@@ -138,7 +152,7 @@ export const api = {
     }),
   getRun: (runId: string) => get<AgentRun>(`/agent/runs/${runId}`),
   listModels: () => get<ModelOption[]>("/agent/models"),
-  listProposals: () => get<ProposalDetail[]>("/proposals"),
+  listProposals,
   getProposal: (proposalId: string) => get<ProposalDetail>(`/proposals/${proposalId}`),
   approveProposal: (proposalId: string, reason: string) =>
     post<ApprovalResult>(`/proposals/${proposalId}/approve`, { reason }),

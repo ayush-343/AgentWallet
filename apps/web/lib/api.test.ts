@@ -104,3 +104,12 @@ test("signing in posts only the password", async () => {
   assert.match(calls[0].url, /\/auth\/login$/);
   assert.deepEqual(JSON.parse(String(calls[0].init.body)), { password: "secret" });
 });
+
+test("the purchase list goes past the first page, so an old one that waits is not lost", async () => {
+  const pages = [Array.from({ length: 100 }, (_, i) => ({ id: `p${i}` })), [{ id: "p99" }, { id: "p100" }]];
+  const calls = stubFetch(() => Response.json(pages[calls.length - 1]));
+  const proposals = await api.listProposals();
+  assert.deepEqual(calls.map(({ url }) => url.split("/proposals")[1]), ["?limit=100&offset=0", "?limit=100&offset=100"]);
+  // A purchase made between the two calls moves the list, so the same one can come twice
+  assert.equal(proposals.length, 101);
+});

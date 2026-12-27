@@ -1,4 +1,5 @@
 import type { RuleTraceItem } from "../types";
+import { categoryName } from "./keys.ts";
 
 /** ₹1,500 for whole rupees, ₹1,500.50 otherwise. */
 export function rupees(paise: number): string {
@@ -37,15 +38,23 @@ const RULES: Record<string, [title: string, needs: string[], say: Describe]> = {
   agent_key_category_scope: [
     "Agent's categories",
     ["category", "allowed_by_agent_key"],
-    (d) => `${d.category}, key allows ${d.allowed_by_agent_key.join(", ")}`,
+    (d) => `${categoryName(d.category)}, key allows ${d.allowed_by_agent_key.map(categoryName).join(", ")}`,
   ],
   agent_key_per_tx_cap: [
     "Agent's own limit",
     ["amount_paise", "per_tx_limit"],
-    (d) => `${rupees(d.amount_paise)} of ${rupees(d.per_tx_limit)}`,
+    (d) => `${rupees(d.amount_paise)}, limit ${rupees(d.per_tx_limit)}`,
   ],
-  category_not_blocked: ["Blocked categories", ["category"], (d) => d.category],
-  category_allowed: ["Allowed categories", ["category"], (d) => d.category],
+  category_not_blocked: [
+    "Blocked categories",
+    ["category"],
+    (d, passed) => `${categoryName(d.category)}, ${passed ? "not blocked" : "blocked"}`,
+  ],
+  category_allowed: [
+    "Allowed categories",
+    ["category"],
+    (d, passed) => `${categoryName(d.category)}, ${passed ? "allowed" : "not allowed"}`,
+  ],
   purpose_match: ["Policy purpose", ["proposal_purpose"], (d) => d.proposal_purpose],
   merchant_allowed: [
     "Approved merchants",
@@ -55,27 +64,27 @@ const RULES: Record<string, [title: string, needs: string[], say: Describe]> = {
   category_envelope_per_tx_limit: [
     "Envelope purchase limit",
     ["amount_paise", "per_tx_limit"],
-    (d) => `${rupees(d.amount_paise)} of ${rupees(d.per_tx_limit)}`,
+    (d) => `${rupees(d.amount_paise)}, limit ${rupees(d.per_tx_limit)}`,
   ],
   category_envelope_budget: [
     "Envelope balance",
     ["amount_paise", "envelope_remaining"],
-    (d) => `${rupees(d.amount_paise)} of the ${rupees(d.envelope_remaining)} left in ${d.envelope}`,
+    (d) => `${rupees(d.amount_paise)}, ${rupees(d.envelope_remaining)} left in ${d.envelope}`,
   ],
   per_transaction_limit: [
     "Policy purchase limit",
     ["amount_paise", "per_tx_limit"],
-    (d) => `${rupees(d.amount_paise)} of ${rupees(d.per_tx_limit)}`,
+    (d) => `${rupees(d.amount_paise)}, limit ${rupees(d.per_tx_limit)}`,
   ],
   available_budget: [
     "Total budget",
     ["amount_paise", "available_budget"],
-    (d) => `${rupees(d.amount_paise)} of the ${rupees(d.available_budget)} left`,
+    (d) => `${rupees(d.amount_paise)}, ${rupees(d.available_budget)} left`,
   ],
   daily_limit: [
     "Daily limit",
     ["amount_paise", "daily_remaining"],
-    (d) => `${rupees(d.amount_paise)} of the ${rupees(d.daily_remaining)} left today`,
+    (d) => `${rupees(d.amount_paise)}, ${rupees(d.daily_remaining)} left today`,
   ],
   auto_approval_threshold: [
     "Automatic approval limit",
@@ -96,7 +105,7 @@ const RULES: Record<string, [title: string, needs: string[], say: Describe]> = {
   explicit_user_review: [
     "Review before buying",
     [],
-    (_, passed) => (passed ? "nobody asked for one" : "you asked for one"),
+    (_, passed) => (passed ? "nobody asked for one" : "a review was requested"),
   ],
 };
 

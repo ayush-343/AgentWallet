@@ -57,7 +57,7 @@ Instead of storing value or handing agents payment instruments:
    $$\text{Available Budget} = \text{Total Limit} - (\text{Captured Spend} + \text{Active Reservations})$$
 4. **Human-in-the-Loop Step-Up Queue**: Requests above the auto-approval threshold, from new merchants, or with a low trust score go to an approval dashboard.
 5. **Verified Razorpay Settlement**: Creates Razorpay Orders (`order_*`) on the backend and enforces HMAC-SHA256 signature verification upon checkout.
-6. **Tamper-Evident Audit Trail**: Every request, decision, approval, budget change, and payment is signed together with the record before it. **Verify log** finds any record that was edited or deleted.
+6. **Tamper-Evident Audit Trail**: Every request, decision, approval, budget change, and payment is signed together with the record before it. **Check the log** finds any record that was edited or deleted.
 
 ---
 
@@ -228,7 +228,7 @@ sequenceDiagram
 
 ## 🧪 Interactive Demo Scenarios
 
-Open **Agent Procurement** and run these in order, without a reset in between ([tested](services/api/tests/integration/test_readme_demo.py)). Each one is a one-click preset.
+Open **Buy** and run these in order, without a reset in between ([tested](services/api/tests/integration/test_readme_demo.py)). Each one is a one-click preset.
 
 | # | Request | Amount | Decision | What happens |
 |---|:---|:---:|:---:|:---|
@@ -247,9 +247,9 @@ Open **Agent Procurement** and run these in order, without a reset in between ([
 npm run demo:tamper
 ```
 
-Open **Audit Trail** and press **Verify log**. It names the changed record.
+Open **Audit log** and press **Check the log**. It names the changed record.
 
-> 💡 **Demo Reset:** Click **Reset demo** in the sidebar to delete everything and restore the starting ₹20,000 budget.
+> 💡 **Demo Reset:** Open the account menu and choose **Reset the demo** to delete everything and restore the starting ₹20,000 budget.
 
 ---
 
@@ -347,7 +347,7 @@ cd services/api && uv run python ../../examples/model_agent.py "Three packs of s
 
 Claude can shop through AgentWallet, with the same limits as any other agent. For Claude Code, start AgentWallet, run `claude` in this folder, and accept the `agentwallet` server from [`.mcp.json`](.mcp.json). It uses a demo key that may only buy office supplies. Then ask it to buy something.
 
-For Claude Desktop, Cursor, or another MCP client, create a key under **Agent API Keys** and add this:
+For Claude Desktop, Cursor, or another MCP client, create a key under **Agent keys** and add this:
 
 ```json
 {

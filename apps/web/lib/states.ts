@@ -1,23 +1,20 @@
 import type { ProposalState } from "../types";
 
-const GREEN = "bg-emerald-500/15 text-emerald-300 border-emerald-500/30";
-const AMBER = "bg-amber-500/15 text-amber-300 border-amber-500/30";
-const RED = "bg-rose-500/15 text-rose-300 border-rose-500/30";
-const BLUE = "bg-cyan-500/15 text-cyan-300 border-cyan-500/30";
+export type Tone = "neutral" | "good" | "waiting" | "bad" | "active";
 
-const STATES: Record<ProposalState, [label: string, style: string]> = {
-  DRAFT: ["Draft", BLUE],
-  SUBMITTED: ["Submitted", BLUE],
-  APPROVED: ["Approved", GREEN],
-  PENDING_APPROVAL: ["Waiting for you", AMBER],
-  DENIED: ["Denied", RED],
-  CHECKOUT_CREATED: ["Payment started", BLUE],
-  PAYMENT_PENDING: ["Payment pending", BLUE],
-  PAID: ["Paid", GREEN],
-  PAYMENT_FAILED: ["Payment failed", RED],
-  EXPIRED: ["Expired", RED],
-  REJECTED: ["Rejected", RED],
+const STATES: Record<ProposalState, [label: string, tone: Tone]> = {
+  DRAFT: ["Draft", "neutral"],
+  SUBMITTED: ["Submitted", "neutral"],
+  APPROVED: ["Approved", "good"],
+  PENDING_APPROVAL: ["Needs approval", "waiting"],
+  DENIED: ["Denied", "bad"],
+  CHECKOUT_CREATED: ["Payment started", "active"],
+  PAYMENT_PENDING: ["Payment pending", "active"],
+  PAID: ["Paid", "good"],
+  PAYMENT_FAILED: ["Payment failed", "bad"],
+  EXPIRED: ["Expired", "neutral"],
+  REJECTED: ["Rejected", "bad"],
 };
 
 export const stateLabel = (state: ProposalState) => STATES[state][0];
-export const stateStyle = (state: ProposalState) => STATES[state][1];
+export const stateTone = (state: ProposalState) => STATES[state][1];

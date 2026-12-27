@@ -4,21 +4,20 @@ FastAPI dependency injection providers.
 
 from __future__ import annotations
 
-import uuid
 from collections.abc import AsyncGenerator
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Cookie, Depends, Header, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.service import AuditService
+from app.auth import SESSION_COOKIE, read_session
 from app.db.models import AgentApiKey, User
 from app.db.session import AsyncSessionLocal
 from app.ledger.service import LedgerService
 from app.repositories.agent_key_repo import AgentKeyRepository
 from app.services.policy_service import PolicyService
-
-DEMO_USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
@@ -33,101 +32,64 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
             await session.close()
 
 
-async def get_authenticated_agent_key(
+@dataclass(frozen=True)
+class Caller:
+    """Whose wallet this is, and which agent is acting. `agent_key` is None for a person."""
+
+    user: User
+    agent_key: AgentApiKey | None = None
+
+
+def _unauthorized(code: str, message: str) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED, detail={"code": code, "message": message}
+    )
+
+
+async def get_caller(
     db: AsyncSession = Depends(get_db),
-    authorization: str | None = Header(default=None, alias="Authorization"),
-    x_agent_key: str | None = Header(default=None, alias="X-Agent-Key"),
-) -> AgentApiKey | None:
-    """Extract and validate Agent API Key from header if provided."""
-    raw_key = None
-    if x_agent_key:
-        raw_key = x_agent_key.strip()
-    elif authorization and authorization.lower().startswith("bearer "):
-        raw_key = authorization[7:].strip()
+    authorization: str | None = Header(default=None),
+    x_agent_key: str | None = Header(default=None),
+    session_cookie: str | None = Cookie(default=None, alias=SESSION_COOKIE),
+) -> Caller:
+    """
+    Identify the caller from an agent key or a dashboard session.
+    A key that does not work is refused, never replaced by the session.
+    """
+    raw_key = x_agent_key
+    if raw_key is None and authorization is not None:
+        raw_key = authorization.removeprefix("Bearer ").removeprefix("bearer ")
 
-    if not raw_key or not raw_key.startswith("agw_"):
-        return None
-
-    repo = AgentKeyRepository(db)
-    key = await repo.get_by_raw_key(raw_key)
-    if key and key.is_active:
+    if raw_key is not None:
+        key = await AgentKeyRepository(db).get_usable_by_raw_key(raw_key.strip())
+        user = await db.get(User, key.user_id) if key else None
+        if not key or not user:
+            raise _unauthorized(
+                "INVALID_AGENT_KEY", "This agent key is invalid, revoked or expired."
+            )
+        # Committed now, so parallel requests with one key do not wait on each other.
         key.last_used_at = datetime.now(UTC)
-        await db.flush()
-        return key
-    return None
-
-
-async def get_current_user(
-    db: AsyncSession = Depends(get_db),
-    x_user_id: str | None = Header(default=None, alias="X-User-ID"),
-    x_user_email: str | None = Header(default=None, alias="X-User-Email"),
-    x_user_name: str | None = Header(default=None, alias="X-User-Name"),
-    agent_key: AgentApiKey | None = Depends(get_authenticated_agent_key),
-) -> User:
-    """
-    Authenticate the current user.
-    Uses authenticated AgentApiKey user if key is valid,
-    uses X-User-Email header to find/create user,
-    uses X-User-ID header if supplied, otherwise defaults to primary user.
-    """
-    if agent_key:
-        user = await db.get(User, agent_key.user_id)
-        if user:
-            return user
-
-    if x_user_email:
-        from sqlalchemy import select
-
-        stmt = select(User).where(User.email == x_user_email.strip().lower())
-        res = await db.execute(stmt)
-        user = res.scalar_one_or_none()
-        if user:
-            if x_user_name and user.display_name != x_user_name.strip():
-                user.display_name = x_user_name.strip()
-                await db.flush()
-            return user
-
-        # Check if demo user exists before creating an orphaned unseeded user
-        demo_user = await db.get(User, DEMO_USER_ID)
-        if demo_user:
-            return demo_user
-
-        # Auto-create user by email
-        new_user = User(
-            id=uuid.uuid4(),
-            email=x_user_email.strip().lower(),
-            display_name=x_user_name.strip() if x_user_name else x_user_email.split("@")[0].title(),
-        )
-        db.add(new_user)
-        await db.flush()
-        return new_user
-
-    user_id = DEMO_USER_ID
-    if x_user_id:
-        try:
-            user_id = uuid.UUID(x_user_id)
-        except ValueError as err:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail={"code": "UNAUTHENTICATED", "message": "Invalid user ID format"},
-            ) from err
-
-    user = await db.get(User, user_id)
-    if not user:
-        demo_user = await db.get(User, DEMO_USER_ID)
-        if demo_user:
-            return demo_user
-        # Create user if it doesn't exist yet for test/demo convenience
-        user = User(
-            id=user_id,
-            email=f"user_{user_id}@agentwallet.local",
-            display_name="Authenticated User",
-        )
-        db.add(user)
         await db.commit()
-        await db.refresh(user)
+        return Caller(user=user, agent_key=key)
 
-    return user
+    user_id = read_session(session_cookie)
+    user = await db.get(User, user_id) if user_id else None
+    if not user:
+        raise _unauthorized("UNAUTHENTICATED", "Sign in, or send an agent key.")
+    return Caller(user=user)
+
+
+async def get_owner(caller: Caller = Depends(get_caller)) -> User:
+    """For decisions only a person may make. Agents are refused."""
+    if caller.agent_key:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "HUMAN_REQUIRED",
+                "message": "Only a signed-in person can do this. Agent keys cannot.",
+            },
+        )
+    return caller.user
 
 
 async def get_policy_service(db: AsyncSession = Depends(get_db)) -> PolicyService:

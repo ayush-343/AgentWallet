@@ -10,7 +10,13 @@ from collections.abc import Sequence
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.db.models import User
-from app.dependencies import DEMO_USER_ID, get_current_user, get_ledger_service, get_policy_service
+from app.dependencies import (
+    Caller,
+    get_caller,
+    get_ledger_service,
+    get_owner,
+    get_policy_service,
+)
 from app.ledger.service import BudgetState, LedgerService
 from app.schemas.policy import PolicyCreate, PolicyResponse
 from app.services.policy_service import PolicyService
@@ -21,7 +27,7 @@ router = APIRouter(prefix="/api/v1/policies", tags=["Policies"])
 @router.post("", response_model=PolicyResponse, status_code=status.HTTP_201_CREATED)
 async def create_policy(
     policy_in: PolicyCreate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_owner),
     policy_service: PolicyService = Depends(get_policy_service),
 ) -> PolicyResponse:
     """Create a new version of a budget policy."""
@@ -33,25 +39,21 @@ async def create_policy(
 
 @router.get("", response_model=list[PolicyResponse])
 async def list_policies(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_owner),
     policy_service: PolicyService = Depends(get_policy_service),
 ) -> Sequence[PolicyResponse]:
     """List all versioned policies for the authenticated user."""
     policies = await policy_service.list_policies(current_user.id)
-    if not policies and current_user.id != DEMO_USER_ID:
-        policies = await policy_service.list_policies(DEMO_USER_ID)
     return [PolicyResponse.model_validate(p) for p in policies]
 
 
 @router.get("/active", response_model=PolicyResponse)
 async def get_active_policy(
-    current_user: User = Depends(get_current_user),
+    caller: Caller = Depends(get_caller),
     policy_service: PolicyService = Depends(get_policy_service),
 ) -> PolicyResponse:
     """Get the currently active policy for the authenticated user."""
-    policy = await policy_service.get_active_policy(current_user.id)
-    if not policy and current_user.id != DEMO_USER_ID:
-        policy = await policy_service.get_active_policy(DEMO_USER_ID)
+    policy = await policy_service.get_active_policy(caller.user.id)
     if not policy:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -63,13 +65,11 @@ async def get_active_policy(
 @router.get("/{policy_id}", response_model=PolicyResponse)
 async def get_policy_by_id(
     policy_id: uuid.UUID,
-    current_user: User = Depends(get_current_user),
+    caller: Caller = Depends(get_caller),
     policy_service: PolicyService = Depends(get_policy_service),
 ) -> PolicyResponse:
     """Get a specific policy version by ID."""
-    policy = await policy_service.get_by_id(policy_id, current_user.id)
-    if not policy and current_user.id != DEMO_USER_ID:
-        policy = await policy_service.get_by_id(policy_id, DEMO_USER_ID)
+    policy = await policy_service.get_by_id(policy_id, caller.user.id)
     if not policy:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -81,14 +81,12 @@ async def get_policy_by_id(
 @router.get("/{policy_id}/budget", response_model=BudgetState)
 async def get_policy_budget(
     policy_id: uuid.UUID,
-    current_user: User = Depends(get_current_user),
+    caller: Caller = Depends(get_caller),
     policy_service: PolicyService = Depends(get_policy_service),
     ledger_service: LedgerService = Depends(get_ledger_service),
 ) -> BudgetState:
     """Get derived budget balances: total, available, reserved, captured, daily, envelopes."""
-    policy = await policy_service.get_by_id(policy_id, current_user.id)
-    if not policy and current_user.id != DEMO_USER_ID:
-        policy = await policy_service.get_by_id(policy_id, DEMO_USER_ID)
+    policy = await policy_service.get_by_id(policy_id, caller.user.id)
     if not policy:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -100,7 +98,7 @@ async def get_policy_budget(
 @router.post("/{policy_id}/activate", response_model=PolicyResponse)
 async def activate_policy(
     policy_id: uuid.UUID,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_owner),
     policy_service: PolicyService = Depends(get_policy_service),
 ) -> PolicyResponse:
     """Activate a policy version, archiving previously active versions."""

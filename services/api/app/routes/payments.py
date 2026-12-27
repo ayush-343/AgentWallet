@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import User
-from app.dependencies import get_current_user, get_db
+from app.dependencies import get_db, get_owner
 from app.payment.service import InvalidSignatureError, PaymentService
 from app.schemas.payment import PaymentVerifyRequest, PaymentVerifyResponse
 
@@ -19,7 +19,7 @@ router = APIRouter(prefix="/api/v1/payments", tags=["Payments"])
 async def verify_payment(
     verify_in: PaymentVerifyRequest,
     request: Request,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_owner),
     db: AsyncSession = Depends(get_db),
     x_request_id: str | None = Header(default=None, alias="X-Request-ID"),
 ) -> PaymentVerifyResponse:

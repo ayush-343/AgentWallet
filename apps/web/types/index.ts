@@ -22,7 +22,8 @@ export type AggregateType =
   | "APPROVAL"
   | "PAYMENT"
   | "LEDGER"
-  | "AGENT_RUN";
+  | "AGENT_RUN"
+  | "AGENT_KEY";
 
 export interface CategoryEnvelope {
   id?: string;
@@ -100,10 +101,8 @@ export interface CatalogItem {
   amount_paise: number;
   currency: string;
   trust_inputs: {
-    is_new_merchant?: boolean;
     is_verified_merchant?: boolean;
     is_high_risk_category?: boolean;
-    is_price_outlier?: boolean;
   };
 }
 
@@ -115,28 +114,57 @@ export interface RuleTraceItem {
   details?: Record<string, any>;
 }
 
-export interface AgentRunResponse {
-  run_id: string;
-  proposal_id: string;
-  state: ProposalState;
-  decision: PolicyDecision;
-  reason_codes: string[];
-  explanations: string[];
-  risk_score: number;
-  trust_score: number;
-  next_action: string;
-  amount_paise: number;
-  currency: string;
+export type ModelProvider = "ollama" | "claude" | "deterministic";
+
+/** Who can read a request, and whether it is ready to use. */
+export interface ModelOption {
+  provider: ModelProvider;
+  model: string | null;
+  is_default: boolean;
+  ready: boolean;
+  note: string | null;
+}
+
+/** One model call, one tool call, or the moment keyword matching took over. */
+export interface AgentStep {
+  position: number;
+  kind: "model" | "tool" | "fallback";
+  name: string;
+  input: Record<string, any>;
+  output: Record<string, any>;
+  duration_ms: number;
+  input_tokens: number | null;
+  output_tokens: number | null;
+}
+
+/** An item the policy would allow, after a purchase was denied. */
+export interface Suggestion {
+  item_id: string;
   item_name: string;
-  merchant_name: string;
-  agent_rationale: string;
-  rule_trace: RuleTraceItem[];
+  quantity: number;
+  amount_paise: number;
+  decision: PolicyDecision;
+}
+
+/** A run and its steps so far. It may still be working. */
+export interface AgentRun {
+  run_id: string;
+  state: "CREATED" | "EVALUATED" | "COMPLETED" | "FAILED";
+  request: string;
+  provider: ModelProvider | "caller";
+  model: string | null;
+  answer: string | null;
+  suggestion: Suggestion | null;
+  steps: AgentStep[];
+  proposal_id: string | null;
+  created_at: string;
 }
 
 export interface PolicyEvaluationSummary {
   decision: PolicyDecision;
   reason_codes: string[];
   explanations: string[];
+  rule_trace: RuleTraceItem[];
   risk_score: number;
   trust_score: number;
   created_at: string;
@@ -148,6 +176,13 @@ export interface ApprovalSummary {
   decided_at: string;
 }
 
+export interface PaymentSummary {
+  order_id: string | null;
+  payment_id: string | null;
+  status: string;
+  simulated: boolean;
+}
+
 export interface ProposalDetail {
   id: string;
   run_id: string;
@@ -156,6 +191,7 @@ export interface ProposalDetail {
   catalog_item_id: string;
   item_snapshot: Record<string, any>;
   purpose_snapshot: string;
+  quantity: number;
   amount_paise: number;
   currency: string;
   agent_rationale: string;
@@ -164,6 +200,7 @@ export interface ProposalDetail {
   updated_at: string;
   evaluation?: PolicyEvaluationSummary | null;
   approval?: ApprovalSummary | null;
+  payment?: PaymentSummary | null;
 }
 
 export interface CheckoutResponse {
@@ -175,6 +212,7 @@ export interface CheckoutResponse {
   receipt: string;
   item_name: string;
   notes: Record<string, string>;
+  simulated: boolean;
 }
 
 export interface PaymentVerifyResponse {
@@ -187,8 +225,21 @@ export interface PaymentVerifyResponse {
   currency: string;
 }
 
+export interface AuditVerification {
+  valid: boolean;
+  count: number;
+  head_hash: string;
+  problem: {
+    kind: "ALTERED" | "MISSING" | "UNSIGNED";
+    sequence: number | null;
+    message: string;
+  } | null;
+}
+
 export interface AuditEvent {
   id: string;
+  sequence: number | null;
+  hash: string | null;
   aggregate_type: AggregateType;
   aggregate_id: string;
   event_type: string;
@@ -199,11 +250,17 @@ export interface AuditEvent {
   created_at: string;
 }
 
+export interface SessionInfo {
+  signed_in: boolean;
+  demo_mode: boolean;
+  demo_password: string | null;
+  payments_simulated: boolean;
+}
+
 export interface UserProfile {
   id: string;
   email: string;
   display_name: string;
-  organization?: string | null;
   created_at: string;
 }
 

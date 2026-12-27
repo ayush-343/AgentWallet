@@ -1,22 +1,25 @@
 """
-Autonomous AI Agent Demo using AgentWallet API / MCP Tools.
-Demonstrates how an AI Agent acts as an autonomous procurement assistant within strict financial guardrails.
+A scripted agent that buys within, above and outside its limits. No language model is involved.
 """
 
 from __future__ import annotations
 
-import json
-import time
+import os
+
 import httpx
 
 API_BASE = "http://localhost:8000/api/v1"
-DEVOPS_AGENT_KEY = "agw_live_k8s_autoscaler_prod_token_9f8e7d6c5b4a3"
+# The default key exists only in the demo data.
+DEVOPS_AGENT_KEY = os.getenv(
+    "AGENTWALLET_API_KEY", "agw_live_k8s_autoscaler_prod_token_9f8e7d6c5b4a3"
+)
 
 headers = {
-
     "Authorization": f"Bearer {DEVOPS_AGENT_KEY}",
     "Content-Type": "application/json",
 }
+
+ICONS = {"APPROVE": "🟢", "REQUIRE_APPROVAL": "🟡", "DENY": "🔴"}
 
 
 def print_step(step_num: int, title: str) -> None:
@@ -33,7 +36,7 @@ def main() -> None:
         print_step(1, "Agent queries active policy and Category Envelopes")
         pol_res = client.get("/policies/active")
         if pol_res.status_code != 200:
-            print("❌ Backend API is not running or no active policy found. Start server with: uv run uvicorn app.main:app")
+            print(f"❌ {pol_res.json()['error']['message']}")
             return
         policy = pol_res.json()
         policy_id = policy["id"]
@@ -65,25 +68,25 @@ def main() -> None:
         )
         data1 = run1_res.json()
         print(f"   Item: {data1['item_name']} (₹{data1['amount_paise'] / 100:,.2f})")
-        print(f"   Policy Decision: 🟢 {data1['decision']} (State: {data1['state']})")
+        print(f"   Policy Decision: {ICONS[data1['decision']]} {data1['decision']} (State: {data1['state']})")
         print(f"   Trust Score: {data1['trust_score']}/100 | Risk Score: {data1['risk_score']}/100")
         print(f"   Rationale: {data1['agent_rationale']}")
         for exp in data1["explanations"]:
             print(f"   💡 {exp}")
 
-        # 3. High-Value Item Exceeding Envelope Threshold (Ergonomic Chair ₹4,500 > ₹1,000 auto-cap)
-        print_step(3, "Agent requests high-value item: 'Procure Ergonomic Office Chair'")
+        # 3. Under the automatic limit, but 44% above its usual price
+        print_step(3, "Agent asks for an item whose price has surged: 'Reserve burst GPU hours'")
         run2_res = client.post(
             "/agent/runs",
             json={
                 "policy_id": policy_id,
-                "request": "Procure Ergonomic Office Chair",
-                "catalog_item_id": "chair-ergonomic",
+                "request": "Reserve burst GPU hours for tonight's training job",
+                "catalog_item_id": "aws-gpu-burst",
             },
         )
         data2 = run2_res.json()
         print(f"   Item: {data2['item_name']} (₹{data2['amount_paise'] / 100:,.2f})")
-        print(f"   Policy Decision: 🟡 {data2['decision']} (State: {data2['state']})")
+        print(f"   Policy Decision: {ICONS[data2['decision']]} {data2['decision']} (State: {data2['state']})")
         print(f"   Next Action: {data2['next_action']}")
         for exp in data2["explanations"]:
             print(f"   ⚠️ {exp}")
@@ -100,12 +103,12 @@ def main() -> None:
         )
         data3 = run3_res.json()
         print(f"   Item: {data3['item_name']} (₹{data3['amount_paise'] / 100:,.2f})")
-        print(f"   Policy Decision: 🔴 {data3['decision']} (State: {data3['state']})")
+        print(f"   Policy Decision: {ICONS[data3['decision']]} {data3['decision']} (State: {data3['state']})")
         for exp in data3["explanations"]:
             print(f"   🛑 {exp}")
 
         print("\n" + "=" * 70)
-        print("🎉 Autonomous Agent workflow successfully verified with AgentWallet guardrails!")
+        print("Done. Open http://localhost:3000 to review what is waiting for approval.")
         print("=" * 70 + "\n")
 
 

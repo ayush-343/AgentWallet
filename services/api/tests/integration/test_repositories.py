@@ -11,15 +11,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from app.db.base import Base
 from app.db.models import BudgetLedgerEntry, CatalogItem, Policy, Proposal, User
 from app.domain.enums import (
-    ActorType,
-    AggregateType,
     LedgerEntryStatus,
     LedgerKind,
     PolicyStatus,
     ProposalState,
 )
 from app.repositories import (
-    AuditRepository,
     CatalogRepository,
     LedgerRepository,
     PolicyRepository,
@@ -173,7 +170,7 @@ async def test_ledger_repository_calculations(async_session: AsyncSession) -> No
     )
     await ledger_repo.create(res_entry)
 
-    summary1 = await ledger_repo.get_summary_for_policy(policy_id)
+    summary1 = await ledger_repo.get_summary(user_id)
     assert summary1.total_reserved_paise == 80000
     assert summary1.total_captured_paise == 0
     assert summary1.total_committed_paise == 80000
@@ -190,28 +187,7 @@ async def test_ledger_repository_calculations(async_session: AsyncSession) -> No
     )
     await ledger_repo.create(cap_entry)
 
-    summary2 = await ledger_repo.get_summary_for_policy(policy_id)
+    summary2 = await ledger_repo.get_summary(user_id)
     assert summary2.total_reserved_paise == 0
     assert summary2.total_captured_paise == 80000
     assert summary2.total_committed_paise == 80000
-
-
-@pytest.mark.asyncio
-async def test_audit_repository(async_session: AsyncSession) -> None:
-    audit_repo = AuditRepository(async_session)
-    proposal_id = str(uuid.uuid4())
-
-    event1 = await audit_repo.log_event(
-        aggregate_type=AggregateType.PROPOSAL,
-        aggregate_id=proposal_id,
-        event_type="PROPOSAL_CREATED",
-        actor_type=ActorType.AGENT,
-        payload={"amount_paise": 80000},
-        correlation_id="corr-audit-1",
-    )
-    assert event1.id is not None
-
-    events = await audit_repo.list_by_aggregate(proposal_id)
-    assert len(events) == 1
-    assert events[0].event_type == "PROPOSAL_CREATED"
-    assert events[0].payload["amount_paise"] == 80000

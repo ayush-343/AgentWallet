@@ -64,11 +64,11 @@ class NormalizedProposal:
     currency: str
     purpose: str
     agent_rationale: str
-    is_new_merchant: bool = False
+    merchant_purchases: int = 0
     is_verified_merchant: bool = True
     is_high_risk_category: bool = False
-    is_price_outlier: bool = False
-    is_price_surge: bool = False
+    usual_price_paise: int | None = None
+    agent_reported_surge: bool = False
     user_requested_review: bool = False
     agent_allowed_categories: list[str] | None = None
     agent_max_tx_amount_paise: int | None = None

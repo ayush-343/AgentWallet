@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.service import AuditService
 from app.db.models import AgentApiKey, User
-from app.dependencies import DEMO_USER_ID, get_current_user, get_db
+from app.dependencies import get_db, get_owner
 from app.domain.enums import ActorType, AggregateType
 from app.repositories.agent_key_repo import AgentKeyRepository, hash_api_key
 from app.schemas.agent_key import (
@@ -33,7 +33,7 @@ router = APIRouter(prefix="/api/v1/agent-keys", tags=["Agent Keys"])
 async def create_agent_key(
     payload: AgentKeyCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_owner),
 ) -> AgentKeyCreatedResponse:
     repo = AgentKeyRepository(db)
     audit_service = AuditService(db)
@@ -55,10 +55,8 @@ async def create_agent_key(
         expires_at=payload.expires_at,
     )
     await repo.create(api_key_record)
-    await db.commit()
-    await db.refresh(api_key_record)
-
     await audit_service.log_event(
+        user_id=current_user.id,
         aggregate_type=AggregateType.AGENT_KEY,
         aggregate_id=str(api_key_record.id),
         event_type="AGENT_KEY_CREATED",
@@ -94,12 +92,10 @@ async def create_agent_key(
 )
 async def list_agent_keys(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_owner),
 ) -> list[AgentKeyResponse]:
     repo = AgentKeyRepository(db)
     keys = await repo.list_by_user(current_user.id)
-    if not keys and current_user.id != DEMO_USER_ID:
-        keys = await repo.list_by_user(DEMO_USER_ID)
     return [
         AgentKeyResponse(
             id=k.id,
@@ -124,7 +120,7 @@ async def list_agent_keys(
 async def revoke_agent_key(
     key_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_owner),
 ) -> None:
     repo = AgentKeyRepository(db)
     audit_service = AuditService(db)
@@ -137,9 +133,8 @@ async def revoke_agent_key(
         )
 
     key.is_active = False
-    await db.commit()
-
     await audit_service.log_event(
+        user_id=current_user.id,
         aggregate_type=AggregateType.AGENT_KEY,
         aggregate_id=str(key.id),
         event_type="AGENT_KEY_REVOKED",

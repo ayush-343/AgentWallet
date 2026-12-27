@@ -14,6 +14,7 @@ from app.audit.service import AuditService
 from app.db.models import CategoryEnvelope, Policy
 from app.domain.enums import ActorType, AggregateType, PolicyStatus
 from app.repositories.policy_repo import PolicyRepository
+from app.repositories.wallet_repo import lock_wallet
 from app.schemas.policy import PolicyCreate
 
 
@@ -34,6 +35,7 @@ class PolicyService:
 
     async def create_policy(self, user_id: uuid.UUID, policy_in: PolicyCreate) -> Policy:
         """Create a new policy version with immutable rule snapshot."""
+        await lock_wallet(self.session, user_id)
         # Find latest version for user
         stmt = (
             select(Policy).where(Policy.user_id == user_id).order_by(Policy.version.desc()).limit(1)
@@ -79,9 +81,7 @@ class PolicyService:
             expires_at=policy_in.expires_at,
         )
 
-        # Archive any existing active policy
-        if latest_policy and latest_policy.status == PolicyStatus.ACTIVE:
-            latest_policy.status = PolicyStatus.ARCHIVED
+        await self._archive_active(user_id)
 
         if policy_in.envelopes:
             for env_in in policy_in.envelopes:
@@ -101,6 +101,7 @@ class PolicyService:
 
         # Emit audit event
         await self.audit_service.log_event(
+            user_id=user_id,
             aggregate_type=AggregateType.POLICY,
             aggregate_id=str(policy.id),
             event_type="POLICY_CREATED",
@@ -118,22 +119,24 @@ class PolicyService:
 
         return policy
 
+    async def _archive_active(self, user_id: uuid.UUID) -> None:
+        for policy in await self.repo.list_by_user(user_id):
+            if policy.status == PolicyStatus.ACTIVE:
+                policy.status = PolicyStatus.ARCHIVED
+
     async def activate_policy(self, policy_id: uuid.UUID, user_id: uuid.UUID) -> Policy:
         """Activate a specific policy version and archive other active versions."""
+        await lock_wallet(self.session, user_id)
         target_policy = await self.repo.get_by_id_and_user(policy_id, user_id)
         if not target_policy:
             raise ValueError(f"Policy {policy_id} not found or not owned by user.")
 
-        # Archive other active policies
-        all_policies = await self.repo.list_by_user(user_id)
-        for p in all_policies:
-            if p.id != target_policy.id and p.status == PolicyStatus.ACTIVE:
-                p.status = PolicyStatus.ARCHIVED
-
+        await self._archive_active(user_id)
         target_policy.status = PolicyStatus.ACTIVE
         await self.session.flush()
 
         await self.audit_service.log_event(
+            user_id=user_id,
             aggregate_type=AggregateType.POLICY,
             aggregate_id=str(target_policy.id),
             event_type="POLICY_ACTIVATED",

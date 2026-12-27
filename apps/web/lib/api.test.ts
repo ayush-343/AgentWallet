@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { api, ApiError } from "./api.ts";
+import { api, apiBaseUrl, ApiError } from "./api.ts";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -57,13 +57,59 @@ test("an unreachable API gives a plain explanation", async () => {
 
 test("runAgent posts the field names the API expects", async () => {
   const calls = stubFetch(() => Response.json({}));
-  await api.runAgent("pol-1", "buy paper", "ollama", undefined, "key-1", true);
+  await api.runAgent({
+    policyId: "pol-1",
+    request: "buy paper",
+    runId: "run-1",
+    provider: "ollama",
+    agentKeyId: "key-1",
+    itemId: "paper-a4-ream",
+    quantity: 2,
+  });
   assert.match(calls[0].url, /\/agent\/runs$/);
   assert.deepEqual(JSON.parse(String(calls[0].init.body)), {
     policy_id: "pol-1",
     request: "buy paper",
+    run_id: "run-1",
     provider: "ollama",
     agent_key_id: "key-1",
-    is_price_surge: true,
+    catalog_item_id: "paper-a4-ream",
+    quantity: 2,
   });
+});
+
+test("every call sends the sign-in cookie", async () => {
+  const calls = stubFetch(() => Response.json([]));
+  await api.listProposals();
+  assert.equal(calls[0].init.credentials, "include");
+});
+
+test("the API is called on the page's own host, or the browser drops the cookie", () => {
+  const local = "http://localhost:8000/api/v1";
+  assert.equal(apiBaseUrl(local, "127.0.0.1"), "http://127.0.0.1:8000/api/v1");
+  assert.equal(apiBaseUrl("http://127.0.0.1:8000/api/v1/", "localhost"), local);
+  assert.equal(apiBaseUrl(local, "localhost"), local);
+  assert.equal(apiBaseUrl(local, undefined), local);
+});
+
+test("a deployed API address is left alone", () => {
+  const deployed = "https://api.example.com/api/v1";
+  assert.equal(apiBaseUrl(deployed, "localhost"), deployed);
+  assert.equal(apiBaseUrl("http://localhost:8000/api/v1", "app.example.com"), "http://localhost:8000/api/v1");
+});
+
+test("signing in posts only the password", async () => {
+  const calls = stubFetch(() => Response.json({ id: "u1" }));
+  await api.login("secret");
+  assert.match(calls[0].url, /\/auth\/login$/);
+  assert.deepEqual(JSON.parse(String(calls[0].init.body)), { password: "secret" });
+});
+
+test("the purchase list goes past the first page, so an old one that waits is not lost", async () => {
+  const pages = [Array.from({ length: 100 }, (_, i) => ({ id: `p${i}` })), [{ id: "p99" }, { id: "p100" }]];
+  const calls = stubFetch(() => Response.json(pages[calls.length - 1]));
+  const proposals = await api.listProposals();
+  assert.deepEqual(calls.map(({ url }) => url.split("/proposals")[1]), ["?limit=100&offset=0", "?limit=100&offset=100"]);
+  // A purchase made between the two calls moves the list, so the same one can come twice
+  assert.equal(proposals.length, 101);
 });

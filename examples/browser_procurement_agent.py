@@ -1,27 +1,24 @@
 """
-Web Browsing & Autonomous Procurement Agent Example.
-
-Demonstrates how an AI Web Agent (e.g., Browser-Use, Playwright, AutoGPT, Claude Computer Use)
-browsing e-commerce websites (Amazon, AWS Marketplace, Staples) connects to AgentWallet
-to request budget clearance and execute Razorpay checkout securely within category envelopes.
+A scripted shopping agent. It opens no browser and calls no language model: the website names are
+labels, and the items come from AgentWallet's sample catalog. The policy decisions are real.
 """
 
 from __future__ import annotations
 
-import json
+import os
 import time
+
 import httpx
 
 AGENTWALLET_API_URL = "http://localhost:8000/api/v1"
-# Real Scoped Agent API Token generated for the Procurement Bot
-AGENT_API_KEY = "agw_live_k8s_autoscaler_prod_token_9f8e7d6c5b4a3"
+# The default key exists only in the demo data.
+AGENT_API_KEY = os.getenv(
+    "AGENTWALLET_API_KEY", "agw_live_k8s_autoscaler_prod_token_9f8e7d6c5b4a3"
+)
 
 
 class MockWebBrowserAgent:
-    """
-    Simulates an AI Agent that browses websites (Amazon, AWS Console, Staples),
-    adds items to cart, and uses AgentWallet for financial governance & Razorpay checkout.
-    """
+    """Walks through a purchase the way a shopping agent would."""
 
     def __init__(self, agent_name: str, api_key: str):
         self.agent_name = agent_name
@@ -79,16 +76,15 @@ class MockWebBrowserAgent:
 
         # 3. Handle Decision
         if decision == "APPROVE" and state == "APPROVED":
-            self.log("🟢", "Budget atomically locked on dual-ledger! Generating Razorpay Checkout Order...")
+            self.log("🟢", "The money is set aside. Creating the payment order...")
             checkout_res = self.client.post(f"/proposals/{proposal_id}/checkout")
             if checkout_res.status_code == 200:
                 cdata = checkout_res.json()
-                self.log("💳", f"Razorpay Order Created: {cdata['order_id']} (Receipt: {cdata['receipt']})")
-                self.log("🎉", f"Autonomous purchase on {website_url} completed successfully!")
-            return cdata
+                kind = "Simulated order" if cdata["simulated"] else "Razorpay order"
+                self.log("💳", f"{kind} {cdata['order_id']} is ready to be paid.")
         elif decision == "REQUIRE_APPROVAL":
-            self.log("🟡", f"Price (₹{amount_inr:,.2f}) exceeds autonomous envelope auto-cap. Escalated to Manager for Razorpay Review.")
-            self.log("📱", f"Manager can review and approve on http://localhost:3000 (Proposal ID: {proposal_id})")
+            self.log("🟡", f"₹{amount_inr:,.2f} needs a person to approve it.")
+            self.log("📱", f"Approve or reject it at http://localhost:3000 (purchase {proposal_id})")
         else:
             self.log("🔴", f"Purchase BLOCKED by policy guardrails. Transaction aborted on {website_url}.")
 
@@ -110,12 +106,12 @@ def main() -> None:
         catalog_id="aws-compute-credit",
     )
 
-    # Scenario 2: High-End Ergonomic Office Furniture on Amazon/Staples (Exceeds Auto-Cap -> Human Review)
-    print("\n--- SCENARIO 2: High-Value Workplace Equipment on Amazon ---")
+    # Scenario 2: 44% above its usual price -> a person decides
+    print("\n--- SCENARIO 2: Cloud Capacity at a Surging Price ---")
     agent.browse_and_procure(
-        website_url="https://www.amazon.in/business",
-        search_query="Order Steelcase Ergonomic Lumbar Support Office Chair",
-        catalog_id="chair-ergonomic",
+        website_url="https://aws.amazon.com/marketplace",
+        search_query="Reserve burst GPU hours for tonight's training job",
+        catalog_id="aws-gpu-burst",
     )
 
     # Scenario 3: Unauthorized / Blocked Item on Untrusted Site (Strict Deny)
@@ -127,7 +123,7 @@ def main() -> None:
     )
 
     print("\n" + "=" * 75)
-    print("✅ All browser agent scenarios verified against AgentWallet & Razorpay!")
+    print("Done. Open http://localhost:3000 to pay or approve.")
     print("=" * 75)
 
 

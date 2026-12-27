@@ -18,6 +18,19 @@ from typing import Any
 
 from fastapi import Request, status
 from fastapi.responses import JSONResponse
+from sqlalchemy import select
+
+from app.audit.service import AuditService
+from app.db.models import BudgetLedgerEntry, Policy, Proposal
+from app.domain.enums import (
+    ActorType,
+    AggregateType,
+    LedgerEntryStatus,
+    LedgerKind,
+    ProposalState,
+)
+from app.repositories.ledger_repo import LedgerRepository
+from app.repositories.wallet_repo import lock_wallet
 
 logger = logging.getLogger("agentwallet.security")
 
@@ -109,6 +122,7 @@ class InMemoryRateLimiter:
     # Route group -> (max_requests, window_seconds)
     RATE_LIMITS: dict[str, tuple[int, int]] = {
         # Financial operations — generous limits for demo and interactive use
+        "/api/v1/auth/login": (10, 60),  # slows password guessing
         "/api/v1/agent/runs": (120, 60),  # 120 agent runs per minute
         "/api/v1/payments/verify": (10, 60),  # 10 payment verifications per minute (satisfies test)
         "/api/v1/webhooks/razorpay": (120, 60),  # 120 webhooks per minute
@@ -249,71 +263,50 @@ RESERVATION_TTL = timedelta(minutes=15)
 
 async def expire_stale_reservations_task(session_factory: Any) -> int:
     """
-    Release budget reservations older than RESERVATION_TTL.
-
-    Prevents agents from locking budget indefinitely by reserving
-    and never completing checkout. This is a critical financial safety
-    mechanism — stale reservations release back to the available pool.
-
-    Returns the count of expired reservations.
+    Release holds older than RESERVATION_TTL, so an agent cannot lock the budget by
+    reserving and never paying. Returns how many were released.
     """
-    from sqlalchemy import select
-
-    from app.db.models import BudgetLedgerEntry
-    from app.domain.enums import LedgerEntryStatus, LedgerKind
-
-    expiry_cutoff = datetime.now(UTC) - RESERVATION_TTL
-    expired_count = 0
-
+    expired = 0
     async with session_factory() as session:
-        # Find stale active reservations
-        stmt = select(BudgetLedgerEntry).where(
-            BudgetLedgerEntry.kind == LedgerKind.RESERVE,
-            BudgetLedgerEntry.status == LedgerEntryStatus.ACTIVE,
-            BudgetLedgerEntry.created_at < expiry_cutoff,
-        )
-        result = await session.execute(stmt)
-        stale_entries = result.scalars().all()
-
-        for entry in stale_entries:
-            entry.status = LedgerEntryStatus.EXPIRED
-
-            # Also expire the associated proposal if still in checkout state
-            from app.db.models import Proposal
-            from app.domain.enums import ProposalState
-
-            proposal = await session.get(Proposal, entry.proposal_id)
-            if proposal and proposal.state in (
-                ProposalState.APPROVED.value,
-                ProposalState.CHECKOUT_CREATED.value,
-            ):
-                proposal.state = ProposalState.EXPIRED
-
-            # Audit log for expired reservation
-            from app.db.models import AuditEvent
-
-            audit_event = AuditEvent(
-                aggregate_type="LEDGER",
-                aggregate_id=str(entry.id),
-                event_type="RESERVATION_EXPIRED",
-                actor_type="SYSTEM",
-                actor_id="reservation_expiry_task",
-                correlation_id=f"expiry-{entry.id}",
-                payload={
-                    "proposal_id": str(entry.proposal_id),
-                    "policy_id": str(entry.policy_id),
-                    "amount_paise": entry.amount_paise,
-                    "category": entry.category,
-                    "reserved_at": entry.created_at.isoformat(),
-                    "expired_at": datetime.now(UTC).isoformat(),
-                    "ttl_minutes": int(RESERVATION_TTL.total_seconds() / 60),
-                },
+        stale = await session.execute(
+            select(BudgetLedgerEntry.proposal_id, Policy.user_id)
+            .join(Policy, Policy.id == BudgetLedgerEntry.policy_id)
+            .where(
+                BudgetLedgerEntry.kind == LedgerKind.RESERVE,
+                BudgetLedgerEntry.status == LedgerEntryStatus.ACTIVE,
+                BudgetLedgerEntry.created_at < datetime.now(UTC) - RESERVATION_TTL,
             )
-            session.add(audit_event)
-            expired_count += 1
-
-        if expired_count > 0:
+        )
+        for proposal_id, user_id in stale.all():
+            # A payment may have used the hold since it was listed, so look again once locked.
+            await lock_wallet(session, user_id)
+            hold = await LedgerRepository(session).get_active_reservation(proposal_id)
+            if hold:
+                hold.status = LedgerEntryStatus.EXPIRED
+                proposal = await session.get(Proposal, proposal_id, populate_existing=True)
+                if proposal and proposal.state in (
+                    ProposalState.APPROVED,
+                    ProposalState.CHECKOUT_CREATED,
+                ):
+                    proposal.state = ProposalState.EXPIRED
+                await AuditService(session).log_event(
+                    user_id=user_id,
+                    aggregate_type=AggregateType.LEDGER,
+                    aggregate_id=str(hold.id),
+                    event_type="RESERVATION_EXPIRED",
+                    actor_type=ActorType.SYSTEM,
+                    actor_id="reservation_expiry_task",
+                    payload={
+                        "proposal_id": str(proposal_id),
+                        "policy_id": str(hold.policy_id),
+                        "amount_paise": hold.amount_paise,
+                        "category": hold.category,
+                        "reserved_at": hold.created_at.isoformat(),
+                        "ttl_minutes": int(RESERVATION_TTL.total_seconds() / 60),
+                    },
+                )
+                expired += 1
             await session.commit()
-            logger.info("Expired %d stale budget reservations", expired_count)
-
-    return expired_count
+    if expired:
+        logger.info("Expired %d stale budget reservations", expired)
+    return expired

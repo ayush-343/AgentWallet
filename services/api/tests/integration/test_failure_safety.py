@@ -40,16 +40,15 @@ async def test_failure_and_safety_hardening(client: AsyncClient) -> None:
     policy_id = active_policy["id"]
 
     # -------------------------------------------------------------
-    # 1. LLM Fallback: Unknown/empty query gracefully falls back or denies safely
+    # 1. A request that nothing in the catalog matches proposes nothing
     # -------------------------------------------------------------
     unknown_run_res = await client.post(
         "/api/v1/agent/runs",
         json={"policy_id": policy_id, "request": "Order custom spaceship turbo rocket engine"},
     )
-    assert unknown_run_res.status_code in (201, 400, 422)
-    if unknown_run_res.status_code == 201:
-        data = unknown_run_res.json()
-        assert data["decision"] == "DENY" or data["state"] in ("DENIED", "FAILED")
+    assert unknown_run_res.status_code == 201
+    data = unknown_run_res.json()
+    assert (data["proposal_id"], data["decision"]) == (None, None)
 
     # -------------------------------------------------------------
     # 2. Expired Policy: Policy evaluation fails closed
@@ -66,7 +65,7 @@ async def test_failure_and_safety_hardening(client: AsyncClient) -> None:
             "approval_threshold_paise": 200000,
             "allowed_categories": ["office_supplies"],
             "blocked_categories": ["gambling"],
-            "allowed_merchant_ids": ["demo-paper-co"],
+            "allowed_merchant_ids": ["staples-corporate"],
             "new_merchant_requires_approval": True,
             "min_trust_score_auto_approve": 70,
             "expires_at": (datetime.now(UTC) - timedelta(days=1)).isoformat(),
@@ -174,7 +173,7 @@ async def test_failure_and_safety_hardening(client: AsyncClient) -> None:
             "approval_threshold_paise": 200000,  # ₹2,000 threshold
             "allowed_categories": ["office_supplies"],
             "blocked_categories": ["gambling"],
-            "allowed_merchant_ids": ["demo-paper-co", "demo-furniture-mart"],
+            "allowed_merchant_ids": ["staples-corporate", "steelcase-workplace"],
             "new_merchant_requires_approval": True,
             "min_trust_score_auto_approve": 70,
         },

@@ -24,15 +24,11 @@ class AgentKeyRepository(BaseRepository[AgentApiKey]):
     def __init__(self, session: AsyncSession) -> None:
         super().__init__(AgentApiKey, session)
 
-    async def get_by_hash(self, key_hash: str) -> AgentApiKey | None:
-        stmt = select(AgentApiKey).where(
-            AgentApiKey.key_hash == key_hash, AgentApiKey.is_active.is_(True)
-        )
-        result = await self.session.execute(stmt)
-        return result.scalar_one_or_none()
-
-    async def get_by_raw_key(self, raw_key: str) -> AgentApiKey | None:
-        return await self.get_by_hash(hash_api_key(raw_key))
+    async def get_usable_by_raw_key(self, raw_key: str) -> AgentApiKey | None:
+        """The key, unless it is unknown, revoked or expired."""
+        stmt = select(AgentApiKey).where(AgentApiKey.key_hash == hash_api_key(raw_key))
+        key = (await self.session.execute(stmt)).scalar_one_or_none()
+        return key if key and key.is_usable else None
 
     async def list_by_user(self, user_id: uuid.UUID) -> Sequence[AgentApiKey]:
         stmt = (

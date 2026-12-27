@@ -5,6 +5,7 @@ Pydantic schemas for Razorpay checkout, verification, and webhook payloads.
 from __future__ import annotations
 
 import uuid
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -20,6 +21,18 @@ class CheckoutResponse(BaseModel):
     receipt: str
     item_name: str
     notes: dict[str, str] = Field(default_factory=dict)
+    simulated: bool = Field(..., description="True when no Razorpay keys are set")
+
+
+class SimulatePaymentRequest(BaseModel):
+    outcome: Literal["success", "failure"]
+
+
+class PaymentSummary(BaseModel):
+    order_id: str | None
+    payment_id: str | None
+    status: PaymentAttemptStatus
+    simulated: bool
 
 
 class PaymentVerifyRequest(BaseModel):

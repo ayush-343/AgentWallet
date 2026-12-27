@@ -241,7 +241,7 @@ async def test_capture_without_reservation_raises(session: AsyncSession) -> None
     ledger_service = LedgerService(session)
     unknown_id = uuid.uuid4()
 
-    with pytest.raises(InvalidLedgerStateError, match="No active budget reservation found"):
+    with pytest.raises(InvalidLedgerStateError, match="No budget reservation was ever made"):
         await ledger_service.capture_reservation(
             proposal_id=unknown_id,
             amount_paise=50000,

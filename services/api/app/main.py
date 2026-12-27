@@ -38,6 +38,7 @@ from app.middleware.security import (
 )
 from app.routes.agent import router as agent_router
 from app.routes.agent_keys import router as agent_keys_router
+from app.routes.audit import router as audit_router
 from app.routes.catalog import router as catalog_router
 from app.routes.demo import router as demo_router
 from app.routes.payments import router as payments_router
@@ -45,7 +46,7 @@ from app.routes.policies import router as policies_router
 from app.routes.proposals import router as proposals_router
 from app.routes.users import router as users_router
 from app.routes.webhooks import router as webhooks_router
-from seeds.seed_demo import async_seed_demo_data
+from seeds.seed_demo import async_seed_startup
 
 logger = logging.getLogger("agentwallet.main")
 settings = get_settings()
@@ -75,7 +76,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # A financial API must not start on a missing or half-built database, so errors propagate.
     await asyncio.to_thread(run_migrations)
     async with AsyncSessionLocal() as session:
-        await async_seed_demo_data(session)
+        await async_seed_startup(session)
 
     # Start reservation expiry background task
     _reservation_expiry_task = asyncio.create_task(_reservation_expiry_loop())
@@ -115,7 +116,9 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins_list,
-    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:[0-9]+)?$",
+    allow_origin_regex=(
+        None if _is_production else r"^https?://(localhost|127\.0\.0\.1)(:[0-9]+)?$"
+    ),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -229,6 +232,7 @@ app.include_router(policies_router)
 app.include_router(agent_keys_router)
 app.include_router(agent_router)
 app.include_router(proposals_router)
+app.include_router(audit_router)
 app.include_router(payments_router)
 app.include_router(webhooks_router)
 app.include_router(catalog_router)

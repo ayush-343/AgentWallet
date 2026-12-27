@@ -3,7 +3,6 @@
 from app.payment.adapter import (
     ProviderOrder,
     RazorpayPaymentAdapter,
-    VerifiedWebhookEvent,
 )
 from app.payment.service import (
     CheckoutSession,
@@ -16,7 +15,6 @@ from app.payment.service import (
 __all__ = [
     "RazorpayPaymentAdapter",
     "ProviderOrder",
-    "VerifiedWebhookEvent",
     "PaymentService",
     "CheckoutSession",
     "PaymentVerificationResult",

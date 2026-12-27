@@ -8,10 +8,12 @@
     "docker": "docker compose --env-file .env -f infra/docker-compose.yml up --build",
     "build": "npm run build --prefix apps/web",
     "lint": "npm run lint --prefix apps/web && cd services/api && uv run ruff check . && uv run ruff format --check .",
-    "type-check": "npm run type-check --prefix apps/web && cd services/api && uv run mypy app seeds",
+    "type-check": "npm run type-check --prefix apps/web && cd services/api && uv run mypy app seeds evals",
     "test": "npm test --prefix apps/web && cd services/api && uv run pytest",
     "check": "npm run lint && npm run type-check && npm test && npm run build",
     "seed": "cd services/api && uv run python -m seeds.seed_demo",
+    "eval": "cd services/api && uv run python -m evals.run",
+    "eval:report": "cd services/api && uv run python -m evals.report",
     "demo:tamper": "cd services/api && uv run python -m seeds.tamper_demo"
   },
   "engines": {

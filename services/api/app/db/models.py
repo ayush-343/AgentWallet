@@ -105,13 +105,39 @@ class AgentRun(Base, TimestampMixin):
         Uuid, ForeignKey("agent_api_keys.id", ondelete="SET NULL"), nullable=True, index=True
     )
     input_text: Mapped[str] = mapped_column(Text, nullable=False)
+    # Who chose the item: "ollama", "claude", "deterministic" (word matching) or "caller"
     provider: Mapped[str] = mapped_column(String(64), default="deterministic", nullable=False)
+    model: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    answer: Mapped[str | None] = mapped_column(Text, nullable=True)
+    suggestion: Mapped[dict[str, Any] | None] = mapped_column(JSON_TYPE, nullable=True)
     state: Mapped[str] = mapped_column(String(32), default="CREATED", nullable=False)
     correlation_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
 
     user: Mapped[User] = relationship("User", back_populates="agent_runs")
     proposals: Mapped[list[Proposal]] = relationship("Proposal", back_populates="agent_run")
     agent_key: Mapped[AgentApiKey | None] = relationship("AgentApiKey", lazy="selectin")
+    steps: Mapped[list[AgentStep]] = relationship("AgentStep", order_by="AgentStep.position")
+
+
+class AgentStep(Base):
+    """One model call or tool call in a run."""
+
+    __tablename__ = "agent_steps"
+    __table_args__ = (UniqueConstraint("run_id", "position", name="uq_agent_steps_run_position"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("agent_runs.id", ondelete="CASCADE"), nullable=False
+    )
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+    input: Mapped[dict[str, Any]] = mapped_column(JSON_TYPE, nullable=False)
+    output: Mapped[dict[str, Any]] = mapped_column(JSON_TYPE, nullable=False)
+    duration_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    input_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now, nullable=False)
 
 
 class CatalogItem(Base, TimestampMixin):
@@ -121,6 +147,7 @@ class CatalogItem(Base, TimestampMixin):
     merchant_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
     merchant_name: Mapped[str] = mapped_column(String(255), nullable=False)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="", nullable=False)
     category: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
     amount_paise: Mapped[int] = mapped_column(BigInteger, nullable=False)
     currency: Mapped[str] = mapped_column(String(3), default="INR", nullable=False)
@@ -165,6 +192,8 @@ class Proposal(Base, TimestampMixin):
 
     item_snapshot: Mapped[dict[str, Any]] = mapped_column(JSON_TYPE, nullable=False)
     purpose_snapshot: Mapped[str] = mapped_column(String(255), nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    # The total for all of them
     amount_paise: Mapped[int] = mapped_column(BigInteger, nullable=False)
     currency: Mapped[str] = mapped_column(String(3), default="INR", nullable=False)
     agent_rationale: Mapped[str] = mapped_column(Text, nullable=False)

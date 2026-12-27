@@ -1,11 +1,13 @@
 import type {
   AgentApiKey,
-  AgentRunResponse,
+  AgentRun,
   ApprovalDecision,
   AuditEvent,
   AuditVerification,
   BudgetState,
   CheckoutResponse,
+  ModelOption,
+  ModelProvider,
   PaymentVerifyResponse,
   Policy,
   ProposalDetail,
@@ -98,6 +100,18 @@ export interface CreateAgentKeyInput {
   max_tx_amount_paise?: number | null;
 }
 
+export interface RunAgentInput {
+  policyId: string;
+  request: string;
+  /** Pick the run's id to follow its steps while it works. */
+  runId?: string;
+  provider?: ModelProvider;
+  agentKeyId?: string;
+  /** Buy exactly this, so no model has to choose. */
+  itemId?: string;
+  quantity?: number;
+}
+
 export const api = {
   // Policies and budget
   getActivePolicy: () => get<Policy>("/policies/active"),
@@ -112,22 +126,18 @@ export const api = {
   revokeAgentKey: (keyId: string) => request<void>("DELETE", `/agent-keys/${keyId}`),
 
   // Agent runs and proposals
-  runAgent: (
-    policyId: string,
-    requestText: string,
-    provider?: string,
-    catalogItemId?: string,
-    agentKeyId?: string,
-    isPriceSurge = false
-  ) =>
-    post<AgentRunResponse>("/agent/runs", {
+  runAgent: ({ policyId, request, ...options }: RunAgentInput) =>
+    post<{ run_id: string; proposal_id: string | null }>("/agent/runs", {
       policy_id: policyId,
-      request: requestText,
-      provider,
-      catalog_item_id: catalogItemId,
-      agent_key_id: agentKeyId,
-      is_price_surge: isPriceSurge,
+      request,
+      run_id: options.runId,
+      provider: options.provider,
+      agent_key_id: options.agentKeyId,
+      catalog_item_id: options.itemId,
+      quantity: options.quantity,
     }),
+  getRun: (runId: string) => get<AgentRun>(`/agent/runs/${runId}`),
+  listModels: () => get<ModelOption[]>("/agent/models"),
   listProposals: () => get<ProposalDetail[]>("/proposals"),
   getProposal: (proposalId: string) => get<ProposalDetail>(`/proposals/${proposalId}`),
   approveProposal: (proposalId: string, reason: string) =>

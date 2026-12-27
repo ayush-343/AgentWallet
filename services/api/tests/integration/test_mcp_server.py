@@ -31,7 +31,7 @@ def call_tool(anonymous: AsyncClient, monkeypatch: pytest.MonkeyPatch) -> CallTo
         def forward(request: httpx.Request) -> httpx.Response:
             answer = anonymous.request(
                 request.method,
-                request.url.path,
+                request.url.raw_path.decode(),
                 content=request.content,
                 headers=dict(request.headers),
             )
@@ -75,6 +75,32 @@ async def test_a_denied_purchase_has_no_order(call_tool: CallTool) -> None:
     assert "checkout" not in result
 
 
+async def test_an_agent_can_search_then_buy_exactly_that(call_tool: CallTool) -> None:
+    found = await call_tool("search_catalog", query="blue pens")
+    assert found["items"][0] == {
+        "catalog_item_id": "pens-blue-50",
+        "name": "Blue Ballpoint Pens (box of 50)",
+        "description": "Medium tip, smooth writing.",
+        "category": "office_supplies",
+        "seller": "Staples Corporate Solutions",
+        "price_inr": 350,
+    }
+    result = await call_tool(
+        "request_purchase",
+        request="Two boxes of pens for the front desk",
+        catalog_item_id="pens-blue-50",
+        quantity=2,
+    )
+    assert (result["state"], result["quantity"], result["amount_inr"]) == ("APPROVED", 2, 700)
+
+
+async def test_nothing_that_fits_is_an_answer(call_tool: CallTool) -> None:
+    """This used to crash on the missing proposal."""
+    result = await call_tool("request_purchase", request="Get a ceiling fan")
+    assert result["proposal_id"] is None
+    assert "Nothing in the catalog" in result["answer"]
+
+
 async def test_the_wallet_status_matches_the_dashboard(
     call_tool: CallTool, client: AsyncClient
 ) -> None:
@@ -113,3 +139,22 @@ def test_a_missing_key_is_explained(monkeypatch: pytest.MonkeyPatch) -> None:
         {"id": 1, "method": "tools/call", "params": {"name": "get_wallet_status"}}
     )
     assert reply and "AGENTWALLET_API_KEY" in reply["error"]["message"]
+
+
+def test_the_handshake_agrees_on_a_version_and_answers_pings() -> None:
+    def ask(method: str, **params: Any) -> Any:
+        reply = server.process_json_rpc({"id": 1, "method": method, "params": params})
+        assert reply
+        return reply["result"]
+
+    known = ask("initialize", protocolVersion="2025-06-18")
+    assert known["protocolVersion"] == "2025-06-18"
+    assert ask("initialize", protocolVersion="1999-01-01")["protocolVersion"] == "2025-06-18"
+    assert ask("ping") == {}
+    assert server.process_json_rpc({"method": "notifications/initialized"}) is None
+    assert {tool["name"] for tool in ask("tools/list")["tools"]} == {
+        "get_wallet_status",
+        "check_budget",
+        "search_catalog",
+        "request_purchase",
+    }

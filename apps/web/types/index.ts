@@ -114,22 +114,50 @@ export interface RuleTraceItem {
   details?: Record<string, any>;
 }
 
-export interface AgentRunResponse {
-  run_id: string;
-  proposal_id: string;
-  state: ProposalState;
-  decision: PolicyDecision;
-  reason_codes: string[];
-  explanations: string[];
-  risk_score: number;
-  trust_score: number;
-  next_action: string;
-  amount_paise: number;
-  currency: string;
+export type ModelProvider = "ollama" | "claude" | "deterministic";
+
+/** Who can read a request, and whether it is ready to use. */
+export interface ModelOption {
+  provider: ModelProvider;
+  model: string | null;
+  is_default: boolean;
+  ready: boolean;
+  note: string | null;
+}
+
+/** One model call, one tool call, or the moment keyword matching took over. */
+export interface AgentStep {
+  position: number;
+  kind: "model" | "tool" | "fallback";
+  name: string;
+  input: Record<string, any>;
+  output: Record<string, any>;
+  duration_ms: number;
+  input_tokens: number | null;
+  output_tokens: number | null;
+}
+
+/** An item the policy would allow, after a purchase was denied. */
+export interface Suggestion {
+  item_id: string;
   item_name: string;
-  merchant_name: string;
-  agent_rationale: string;
-  rule_trace: RuleTraceItem[];
+  quantity: number;
+  amount_paise: number;
+  decision: PolicyDecision;
+}
+
+/** A run and its steps so far. It may still be working. */
+export interface AgentRun {
+  run_id: string;
+  state: "CREATED" | "EVALUATED" | "COMPLETED" | "FAILED";
+  request: string;
+  provider: ModelProvider | "caller";
+  model: string | null;
+  answer: string | null;
+  suggestion: Suggestion | null;
+  steps: AgentStep[];
+  proposal_id: string | null;
+  created_at: string;
 }
 
 export interface PolicyEvaluationSummary {
@@ -163,6 +191,7 @@ export interface ProposalDetail {
   catalog_item_id: string;
   item_snapshot: Record<string, any>;
   purpose_snapshot: string;
+  quantity: number;
   amount_paise: number;
   currency: string;
   agent_rationale: string;

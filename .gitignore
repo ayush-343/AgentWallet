@@ -73,3 +73,6 @@ yarn-error.log*
 PRESENTATION_PLAN.txt
 PROJECT_SUMMARY.txt
 stitch_agentwallet_financial_control_dashboard/
+
+# An evaluation that was interrupted
+services/api/evals/results/.*

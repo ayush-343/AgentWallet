@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "agentwallet": {
+      "command": "uv",
+      "args": ["run", "--quiet", "--directory", "services/api", "python", "-m", "app.mcp.server"],
+      "env": {
+        "AGENTWALLET_API_URL": "${AGENTWALLET_API_URL:-http://localhost:8000}",
+        "AGENTWALLET_API_KEY": "${AGENTWALLET_API_KEY:-agw_live_facilities_ops_prod_token_1a2b3c4d5e6f7}"
+      }
+    }
+  }
+}

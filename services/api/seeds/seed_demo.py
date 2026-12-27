@@ -29,118 +29,12 @@ from app.domain import clock
 from app.domain.enums import PolicyStatus
 from app.repositories.agent_key_repo import hash_api_key
 from app.repositories.price_repo import HISTORY_DAYS
+from seeds.catalog import DEMO_CATALOG_ITEMS
 
 logger = logging.getLogger("seed_demo")
 
 DEMO_USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
 DEMO_POLICY_ID = uuid.UUID("00000000-0000-0000-0000-000000000002")
-
-DEMO_CATALOG_ITEMS: list[dict[str, Any]] = [
-    {
-        "id": "aws-compute-credit",
-        "merchant_id": "aws-cloud-india",
-        "merchant_name": "Amazon Web Services India Private Limited",
-        "name": "AWS EC2 On-Demand Compute Quota (c6i.2xlarge)",
-        "category": "cloud_compute",
-        "amount_paise": 150000,  # ₹1,500.00
-        "currency": "INR",
-        "trust_inputs": {
-            "is_verified_merchant": True,
-            "is_high_risk_category": False,
-        },
-    },
-    {
-        "id": "aws-gpu-burst",
-        "merchant_id": "aws-cloud-india",
-        "merchant_name": "Amazon Web Services India Private Limited",
-        "name": "AWS EC2 GPU Burst Hours (g5.xlarge)",
-        "category": "cloud_compute",
-        "amount_paise": 180000,  # ₹1,800.00, but usually ₹1,250.00: see DEMO_USUAL_PRICES
-        "currency": "INR",
-        "trust_inputs": {
-            "is_verified_merchant": True,
-            "is_high_risk_category": False,
-        },
-    },
-    {
-        "id": "openai-api-credits",
-        "merchant_id": "openai-platform",
-        "merchant_name": "OpenAI OpCo, LLC",
-        "name": "OpenAI API GPT-4o Model Inference Quota",
-        "category": "saas_subscriptions",
-        "amount_paise": 70000,  # ₹700.00
-        "currency": "INR",
-        "trust_inputs": {
-            "is_verified_merchant": True,
-            "is_high_risk_category": False,
-        },
-    },
-    {
-        "id": "anthropic-claude-quota",
-        "merchant_id": "anthropic-api",
-        "merchant_name": "Anthropic PBC",
-        "name": "Claude 3.5 Sonnet Tier 4 Compute Quota",
-        "category": "saas_subscriptions",
-        "amount_paise": 240000,  # ₹2,400.00
-        "currency": "INR",
-        "trust_inputs": {
-            "is_verified_merchant": True,
-            "is_high_risk_category": False,
-        },
-    },
-    {
-        "id": "paper-a4-ream",
-        "merchant_id": "staples-corporate",
-        "merchant_name": "Staples Corporate Solutions",
-        "name": "HP Multi-Purpose Recycled Paper (Box of 5 Reams)",
-        "category": "office_supplies",
-        "amount_paise": 80000,  # ₹800.00
-        "currency": "INR",
-        "trust_inputs": {
-            "is_verified_merchant": True,
-            "is_high_risk_category": False,
-        },
-    },
-    {
-        "id": "chair-ergonomic",
-        "merchant_id": "steelcase-workplace",
-        "merchant_name": "Steelcase Commercial Workplace Solutions",
-        "name": "Steelcase Ergonomic Lumbar Support Office Chair",
-        "category": "office_supplies",
-        "amount_paise": 450000,  # ₹4,500.00
-        "currency": "INR",
-        "trust_inputs": {
-            "is_verified_merchant": True,
-            "is_high_risk_category": False,
-        },
-    },
-    {
-        "id": "gambling-chips-100",
-        "merchant_id": "vegas-casino-resort",
-        "merchant_name": "Grand Casino & Gaming Resort",
-        "name": "VIP Poker Chips Set & Gaming Tokens",
-        "category": "gambling",
-        "amount_paise": 100000,  # ₹1,000.00
-        "currency": "INR",
-        "trust_inputs": {
-            "is_verified_merchant": False,
-            "is_high_risk_category": True,
-        },
-    },
-    {
-        "id": "monitor-4k-pro",
-        "merchant_id": "apple-india",
-        "merchant_name": "Apple India Private Limited",
-        "name": "32-inch 4K UHD Pro Developer Display",
-        "category": "hardware",
-        "amount_paise": 2800000,  # ₹28,000.00
-        "currency": "INR",
-        "trust_inputs": {
-            "is_verified_merchant": True,
-            "is_high_risk_category": False,
-        },
-    },
-]
 
 # Sample price history: one price a week for 12 weeks, a few percent either side of the usual
 # price. Every item is at its usual price today, except the ones listed here.
@@ -214,8 +108,12 @@ def ensure_owner(session: Session) -> None:
 
 def seed_catalog(session: Session) -> None:
     for item_data in DEMO_CATALOG_ITEMS:
-        if not session.get(CatalogItem, item_data["id"]):
+        item = session.get(CatalogItem, item_data["id"])
+        if not item:
             session.add(CatalogItem(**item_data))
+        elif not item.description:
+            # Listed before items had descriptions
+            item.name, item.description = item_data["name"], item_data["description"]
     session.flush()
     _seed_price_history(session)
 

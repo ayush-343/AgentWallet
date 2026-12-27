@@ -37,7 +37,7 @@ jobs:
       - run: uv sync --locked --all-extras
       - run: uv run ruff check .
       - run: uv run ruff format --check .
-      - run: uv run mypy app seeds
+      - run: uv run mypy app seeds evals
       - run: uv run pytest
 
   web:

@@ -57,14 +57,24 @@ test("an unreachable API gives a plain explanation", async () => {
 
 test("runAgent posts the field names the API expects", async () => {
   const calls = stubFetch(() => Response.json({}));
-  await api.runAgent("pol-1", "buy paper", "ollama", undefined, "key-1", true);
+  await api.runAgent({
+    policyId: "pol-1",
+    request: "buy paper",
+    runId: "run-1",
+    provider: "ollama",
+    agentKeyId: "key-1",
+    itemId: "paper-a4-ream",
+    quantity: 2,
+  });
   assert.match(calls[0].url, /\/agent\/runs$/);
   assert.deepEqual(JSON.parse(String(calls[0].init.body)), {
     policy_id: "pol-1",
     request: "buy paper",
+    run_id: "run-1",
     provider: "ollama",
     agent_key_id: "key-1",
-    is_price_surge: true,
+    catalog_item_id: "paper-a4-ream",
+    quantity: 2,
   });
 });
 

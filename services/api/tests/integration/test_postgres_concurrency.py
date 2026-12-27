@@ -8,6 +8,7 @@ import asyncio
 import os
 import uuid
 from collections.abc import AsyncGenerator, Iterator
+from typing import Any
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -15,13 +16,13 @@ from sqlalchemy import create_engine, make_url, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from app.agent.providers.deterministic import DeterministicLLMProvider
+from app.agent.providers.base import Reply
 from app.config import get_settings
 from app.db.migrate import run_migrations
 from app.dependencies import get_db
 from app.main import app
 from seeds.seed_demo import async_seed_demo_data
-from tests.helpers import budget, buy, checkout, confirm, proposal, webhook
+from tests.helpers import ScriptedModel, budget, buy, checkout, confirm, proposal, webhook
 
 POSTGRES_URL = os.getenv("TEST_POSTGRES_URL")
 
@@ -135,17 +136,23 @@ async def test_a_slow_model_does_not_block_other_purchases(
 ) -> None:
     """The wallet must not stay locked while a model thinks."""
     thinking, answer = asyncio.Event(), asyncio.Event()
-    parse = DeterministicLLMProvider.parse_intent
 
-    async def slow_for_chairs(self: DeterministicLLMProvider, text: str) -> object:
-        if "chair" in text:
+    class SlowModel(ScriptedModel):
+        async def extract(self, *args: Any) -> Reply:
             thinking.set()
             await answer.wait()
-        return await parse(self, text)
+            return await super().extract(*args)
 
-    monkeypatch.setattr(DeterministicLLMProvider, "parse_intent", slow_for_chairs)
+    model = SlowModel(
+        {"what": "ergonomic chair"},
+        ("search_catalog", {"query": "ergonomic chair"}),
+        ("propose_purchase", {"item_id": "chair-ergonomic", "reason": "It is ergonomic."}),
+    )
+    monkeypatch.setattr(
+        "app.routes.agent.get_model", lambda provider, _: model if provider == "ollama" else None
+    )
     async with asyncio.timeout(20):
-        slow = asyncio.create_task(buy(postgres_client, "Buy an ergonomic chair"))
+        slow = asyncio.create_task(buy(postgres_client, "Buy a chair", provider="ollama"))
         await thinking.wait()
         assert (await buy(postgres_client, "Buy copier paper"))["state"] == "APPROVED"
         answer.set()

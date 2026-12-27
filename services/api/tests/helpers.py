@@ -11,6 +11,7 @@ from typing import Any
 
 from httpx import AsyncClient, Response
 
+from app.agent.providers.base import ChatModel, Conversation, Reply, ToolCall, ToolResults
 from app.config import get_settings
 
 K8S_KEY = "agw_live_k8s_autoscaler_prod_token_9f8e7d6c5b4a3"
@@ -127,3 +128,54 @@ async def proposal(client: AsyncClient, proposal_id: str) -> dict[str, Any]:
 async def event_types(client: AsyncClient, proposal_id: str) -> list[str]:
     events = (await client.get(f"/api/v1/proposals/{proposal_id}/audit")).json()
     return [event["event_type"] for event in events]
+
+
+Call = tuple[str, dict[str, Any]]
+
+
+class ScriptedModel(ChatModel):
+    """
+    A model that answers from a script. Each reply is text, one or more tool calls, or an error.
+    """
+
+    provider = "ollama"
+    model = "scripted"
+
+    def __init__(
+        self, order: dict[str, Any] | Exception, *replies: str | Call | list[Call]
+    ) -> None:
+        self.order = order
+        self.replies: list[Any] = list(replies)
+        self.seen: list[str] = []
+
+    async def problem(self) -> str | None:
+        return None
+
+    async def extract(self, system: str, text: str, schema: dict[str, Any]) -> Reply:
+        if isinstance(self.order, Exception):
+            raise self.order
+        blank = {"quantity": 1, "price_limit_inr": None, "limit_is_per_item": False}
+        return Reply(json.dumps({**blank, "ask_first": False, **self.order}), [], 100, 20)
+
+    def start(
+        self, system: str, text: str, tools: list[dict[str, Any]], done: ToolResults
+    ) -> Conversation:
+        self.seen += [result for _, result in done]
+        return _ScriptedConversation(self)
+
+
+class _ScriptedConversation(Conversation):
+    def __init__(self, script: ScriptedModel) -> None:
+        self.script = script
+
+    async def ask(self) -> Reply:
+        reply = self.script.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        if isinstance(reply, str):
+            return Reply(reply, [], 200, 30)
+        calls = reply if isinstance(reply, list) else [reply]
+        return Reply("", [ToolCall(f"call_{i}", *call) for i, call in enumerate(calls)], 200, 30)
+
+    def answer(self, results: ToolResults) -> None:
+        self.script.seen += [text for _, text in results]

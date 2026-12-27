@@ -15,7 +15,6 @@ from httpx import AsyncClient
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.agent.providers.deterministic import DeterministicLLMProvider
 from app.db.models import AgentRun, AuditEvent
 from seeds.seed_demo import DEMO_USER_ID
 from seeds.tamper_demo import tamper_with_one_record
@@ -219,7 +218,7 @@ async def test_a_run_that_crashes_is_recorded_as_failed(
     async def crash(*_: object) -> None:
         raise RuntimeError("the model is offline")
 
-    monkeypatch.setattr(DeterministicLLMProvider, "parse_intent", crash)
+    monkeypatch.setattr("app.agent.orchestrator.run_offline", crash)
     policy = (await client.get("/api/v1/policies/active")).json()
     response = await client.post(
         "/api/v1/agent/runs", json={"policy_id": policy["id"], "request": "Buy copier paper"}

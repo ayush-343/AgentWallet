@@ -15,6 +15,7 @@ from app.config import get_settings
 from app.db.models import (
     AgentApiKey,
     AgentRun,
+    AgentStep,
     Approval,
     AuditEvent,
     BudgetLedgerEntry,
@@ -53,6 +54,7 @@ async def reset_demo_state(db: AsyncSession = Depends(get_db)) -> dict[str, Any]
         BudgetLedgerEntry,
         PolicyEvaluation,
         Proposal,
+        AgentStep,
         AgentRun,
         AuditEvent,
         AgentApiKey,

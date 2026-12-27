@@ -61,9 +61,11 @@ class Settings(BaseSettings):
     FEATURE_RAZORPAY_ENABLED: bool = True
 
     # LLM settings
-    LLM_PROVIDER: Literal["deterministic", "ollama"] = "deterministic"
+    LLM_PROVIDER: Literal["deterministic", "ollama", "claude"] = "ollama"
     OLLAMA_BASE_URL: str = "http://localhost:11434"
     OLLAMA_MODEL: str = "qwen3.5:4b"
+    ANTHROPIC_API_KEY: str = ""
+    CLAUDE_MODEL: str = "claude-opus-5-6"
 
     @property
     def cors_origins_list(self) -> list[str]:

@@ -98,6 +98,7 @@ def _to_response(proposal: Proposal) -> ProposalDetailResponse:
         catalog_item_id=proposal.catalog_item_id,
         item_snapshot=proposal.item_snapshot,
         purpose_snapshot=proposal.purpose_snapshot,
+        quantity=proposal.quantity,
         amount_paise=proposal.amount_paise,
         currency=proposal.currency,
         agent_rationale=proposal.agent_rationale,

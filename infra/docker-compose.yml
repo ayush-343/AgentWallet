@@ -26,9 +26,10 @@ services:
     environment:
       # Overrides the SQLite default in .env.
       DATABASE_URL: postgresql+psycopg://agentwallet:agentwallet@db:5432/agentwallet
+      # Inside a container, localhost is the container. This is Ollama on your computer.
+      OLLAMA_BASE_URL: http://host.docker.internal:11434
     ports:
       - "8000:8000"
-    # Lets the API reach an Ollama server running on the host.
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:

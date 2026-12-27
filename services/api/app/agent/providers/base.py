@@ -1,30 +1,64 @@
 """
-Base LLM Provider abstraction for intent parsing and recommendation.
+What the agent loop needs from a language model. Each provider keeps its own message format inside.
 """
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from typing import Any
+
+
+class ModelError(Exception):
+    """The model could not answer. The message is shown to the user."""
 
 
 @dataclass(frozen=True)
-class ParsedIntent:
-    """Structured intent extracted from natural-language user requests."""
-
-    raw_query: str
-    purpose: str
-    category_hint: str | None
-    preferred_item_id: str | None
-    max_budget_paise: int | None
-    agent_rationale: str
-    user_requested_review: bool = False
+class ToolCall:
+    id: str
+    name: str
+    arguments: dict[str, Any]
 
 
-class BaseLLMProvider(ABC):
-    """Abstract interface for LLM intent parsing."""
+@dataclass(frozen=True)
+class Reply:
+    text: str
+    calls: list[ToolCall]
+    input_tokens: int
+    output_tokens: int
+
+
+# Every tool call of one message, with its result
+ToolResults = list[tuple[ToolCall, str]]
+
+
+class Conversation(ABC):
+    @abstractmethod
+    async def ask(self) -> Reply:
+        """The model's next message. Raises ModelError."""
 
     @abstractmethod
-    async def parse_intent(self, request_text: str) -> ParsedIntent:
-        """Parse natural-language request into a typed, constrained intent."""
-        pass
+    def answer(self, results: ToolResults) -> None:
+        """Give the model the results of every call in its last message."""
+
+
+class ChatModel(ABC):
+    provider: str
+    model: str
+
+    @abstractmethod
+    async def problem(self) -> str | None:
+        """Why this model cannot be used right now, or None if it can."""
+
+    @abstractmethod
+    async def extract(self, system: str, text: str, schema: dict[str, Any]) -> Reply:
+        """One question with a JSON answer that follows the schema. Raises ModelError."""
+
+    @abstractmethod
+    def start(
+        self, system: str, text: str, tools: list[dict[str, Any]], done: ToolResults
+    ) -> Conversation:
+        """
+        Begin a conversation. Each tool has a name, a description and JSON schema parameters.
+        `done` holds calls that were made on the model's behalf before its first turn.
+        """

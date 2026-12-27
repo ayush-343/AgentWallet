@@ -6,6 +6,8 @@ const appRoot = fileURLToPath(new URL(".", import.meta.url));
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // The badge would cover the bottom of the sidebar.
+  devIndicators: false,
   // `next dev` answers only localhost by default, and the page never loads on this address.
   allowedDevOrigins: ["127.0.0.1"],
   // The Docker image ships only the files the server needs. `next start` uses the normal build.

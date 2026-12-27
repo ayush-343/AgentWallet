@@ -1,6 +1,6 @@
 """
 Demo: change one audit record directly in the database, as an intruder would.
-"Verify log" in the dashboard should then point at that record. "Reset demo" undoes it.
+"Check the log" in the dashboard should then name that record. "Reset the demo" undoes it.
 
     npm run demo:tamper
 """
@@ -36,7 +36,7 @@ def main() -> None:
         if event is None:
             sys.exit("No audit record has an amount yet. Make a purchase first.")
         print(f"Changed record {event.sequence} ({event.event_type}) without the audit key.")
-        print("Open Audit trail in the dashboard and press Verify log.")
+        print("Open Audit log in the dashboard and press Check the log.")
 
 
 if __name__ == "__main__":

@@ -13,6 +13,7 @@ from httpx import AsyncClient, Response
 
 from app.agent.providers.base import ChatModel, Conversation, Reply, ToolCall, ToolResults
 from app.config import get_settings
+from seeds.burst_demo import fire_burst, leave_for_today
 
 K8S_KEY = "agw_live_k8s_autoscaler_prod_token_9f8e7d6c5b4a3"
 FACILITIES_KEY = "agw_live_facilities_ops_prod_token_1a2b3c4d5e6f7"
@@ -179,3 +180,22 @@ class _ScriptedConversation(Conversation):
 
     def answer(self, results: ToolResults) -> None:
         self.script.seen += [text for _, text in results]
+
+
+async def assert_five_of_six_pass(client: AsyncClient) -> None:
+    """The burst demo, on whichever database the test uses."""
+    before = (await budget(client))["daily_spent_paise"]
+    await leave_for_today(client, 500000)
+
+    results = await fire_burst(client)
+
+    assert [result.amount_paise for result in results] == [90000] * 6
+    refused = [result for result in results if result.decision == "DENY"]
+    assert len(refused) == 1
+    assert [r.decision for r in results].count("APPROVE") == 5
+    assert "₹500.00" in refused[0].reason
+    after = await budget(client)
+    assert after["daily_spent_paise"] - before == 450000
+    assert after["daily_remaining_paise"] == 50000
+    report = (await client.get("/api/v1/audit/verify")).json()
+    assert report["valid"], report["problem"]

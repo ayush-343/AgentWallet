@@ -22,7 +22,16 @@ from app.db.migrate import run_migrations
 from app.dependencies import get_db
 from app.main import app
 from seeds.seed_demo import async_seed_demo_data
-from tests.helpers import ScriptedModel, budget, buy, checkout, confirm, proposal, webhook
+from tests.helpers import (
+    ScriptedModel,
+    assert_five_of_six_pass,
+    budget,
+    buy,
+    checkout,
+    confirm,
+    proposal,
+    webhook,
+)
 
 POSTGRES_URL = os.getenv("TEST_POSTGRES_URL")
 
@@ -76,6 +85,11 @@ async def test_parallel_agents_neither_hang_nor_overspend(postgres_client: Async
     cloud = (await budget(postgres_client))["envelopes"]["cloud_compute"]
     assert cloud["committed_paise"] == cloud["allocated_paise"] == 600000
     await assert_chain_is_whole(postgres_client)
+
+
+async def test_five_of_six_purchases_of_900_fit_in_5000(postgres_client: AsyncClient) -> None:
+    async with asyncio.timeout(20):
+        await assert_five_of_six_pass(postgres_client)
 
 
 async def assert_chain_is_whole(client: AsyncClient) -> None:

@@ -70,6 +70,8 @@ yarn-error.log*
 # Internal documentation and specification files (keep only root README.md)
 *.md
 !/README.md
+!/docs/design-decisions.md
+!/docs/threat-model.md
 PRESENTATION_PLAN.txt
 PROJECT_SUMMARY.txt
 stitch_agentwallet_financial_control_dashboard/
